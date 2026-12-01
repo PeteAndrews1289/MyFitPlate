@@ -23,7 +23,7 @@ declaration` email).
   - **`NSPrivacyAccessedAPICategorySystemBootTime`**, reason **`35F9.1`**, for measuring elapsed
     time between Trust-provider request events with `ProcessInfo.systemUptime`.
 - **`NSPrivacyCollectedDataTypes`** — health, fitness, precise route location, Analytics-derived
-  coarse location, user-submitted photos, email, user/account ID, user content, product
+  coarse location, user-submitted photos, an optional account name, email, user/account ID, user content, product
   interaction, crash/performance/other diagnostics, and device ID, with linked/purpose flags.
 
 Analytics and crash reporting do not receive the Firebase Auth UID. The shared analytics

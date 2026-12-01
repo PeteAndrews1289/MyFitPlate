@@ -29,6 +29,15 @@ final class FirstImpressionUITests: XCTestCase {
         field.typeText(value)
     }
 
+    @MainActor private func dismissPasswordSuggestion(_ suggestion: XCUIElement, in app: XCUIApplication) {
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        // The system sheet animates separately from the app. Confirm that iOS accepted
+        // the touch before checking that a real keyboard key can be used.
+        close.press(forDuration: 0.15)
+        XCTAssertTrue(suggestion.waitForNonExistence(timeout: 8), app.debugDescription)
+    }
+
     @MainActor func testQuizBuildsAPlanAndEmailSignupPreservesInput() {
         let app = launch("welcome")
         XCTAssertTrue(app.buttons["welcome_get_started"].waitForExistence(timeout: 15))
@@ -69,8 +78,7 @@ final class FirstImpressionUITests: XCTestCase {
         // system panel bypasses the keyboard and does not represent a user entering text.
         let suggestion = app.buttons["GenerateStrongPasswordButton"]
         if suggestion.waitForExistence(timeout: 5) {
-            app.buttons["Close"].tap()
-            XCTAssertTrue(suggestion.waitForNonExistence(timeout: 5))
+            dismissPasswordSuggestion(suggestion, in: app)
         }
         let key = app.keyboards.keys["s"]
         XCTAssertTrue(key.waitForExistence(timeout: 5) && key.isHittable)
@@ -119,7 +127,7 @@ final class FirstImpressionUITests: XCTestCase {
         let field = app.textFields["create_account_email_field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         for (id, resource, date) in [("signup_terms", "terms_of_service", "July 15, 2026"),
-                                     ("signup_privacy", "privacy_policy", "November 24, 2026")] {
+                                     ("signup_privacy", "privacy_policy", "December 1, 2026")] {
             let link = app.descendants(matching: .any)[id].firstMatch
             for _ in 0..<4 where !link.isHittable { app.swipeUp() }
             link.tap()
@@ -146,7 +154,7 @@ final class FirstImpressionUITests: XCTestCase {
         guard suggestion.waitForExistence(timeout: 5) else {
             throw XCTSkip("This simulator did not offer a generated password.")
         }
-        app.buttons["Close"].tap()
+        dismissPasswordSuggestion(suggestion, in: app)
 
         // Use a visible keyboard key first: typeText alone can inject text even when
         // the password suggestion has taken over the user's normal keyboard path.
