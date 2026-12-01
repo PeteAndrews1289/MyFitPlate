@@ -124,7 +124,7 @@ jobs:
 
   ui-tests:
     name: UI tests · ${{ matrix.shard }}/4
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     concurrency:
       # Finish each running release shard so failures near its end remain visible.
       # Other checks, and shards that are already free, can test the new revision.
@@ -132,10 +132,18 @@ jobs:
       cancel-in-progress: ${{ !startsWith(github.head_ref, 'codex/release-') }}
     strategy:
       fail-fast: false
-      # Leave a hosted Mac for the native build. Queue the shorter first group last.
-      max-parallel: 3
+      # Keep the native build and two UI groups on Apple Silicon; the other groups
+      # use the same iPhone simulator on Intel to avoid competing for that pool.
       matrix:
-        shard: [3, 4, 2, 1]
+        include:
+          - shard: 3
+            runner: macos-15
+          - shard: 4
+            runner: macos-15
+          - shard: 2
+            runner: macos-15-intel
+          - shard: 1
+            runner: macos-15-intel
 
     steps:
       - name: Checkout
@@ -174,7 +182,7 @@ jobs:
           # points from the built bundle, then verify that the runner executed every assigned case.
           products="$RUNNER_TEMP/MyFitPlateUI/Build/Products/Debug-iphonesimulator"
           bundle="$products/MyFitPlateUITests-Runner.app/PlugIns/MyFitPlateUITests.xctest"
-          xcrun nm -arch arm64 -U -j "$bundle/MyFitPlateUITests" | xcrun swift-demangle --compact > "$RUNNER_TEMP/ui-symbols.txt"
+          xcrun nm -arch "$(uname -m)" -U -j "$bundle/MyFitPlateUITests" | xcrun swift-demangle --compact > "$RUNNER_TEMP/ui-symbols.txt"
           python3 scripts/ui_test_partition.py "$RUNNER_TEMP/ui-symbols.txt" "$SHARD" 4 \
             --xcodebuild-arguments --expected UIExpectedTests.txt > "$RUNNER_TEMP/ui-suites.txt"
           suites=()
