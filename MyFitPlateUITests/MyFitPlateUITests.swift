@@ -3596,7 +3596,7 @@ final class MyFitPlateUITests: XCTestCase {
             case "cycle-detail":
                 let options = app.buttons["cycle_options_button"]
                 XCTAssertTrue(options.waitForExistence(timeout: 5))
-                XCTAssertTrue(options.isHittable)
+                XCTAssertTrue(options.isEnabled)
             default:
                 XCTFail("Unknown wellness route \(screen.route)")
             }
@@ -3605,6 +3605,16 @@ final class MyFitPlateUITests: XCTestCase {
             screenshot.name = "\(screen.name) - dark accessibility XXXL"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+
+            if screen.route == "cycle-detail" {
+                let options = app.navigationBars["Cycle"].buttons["cycle_options_button"]
+                XCTAssertTrue(options.waitForExistence(timeout: 5))
+                options.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                let settings = app.buttons["Cycle settings"].firstMatch
+                XCTAssertTrue(settings.waitForExistence(timeout: 5))
+                settings.tap()
+                XCTAssertTrue(app.navigationBars["Cycle settings"].waitForExistence(timeout: 8))
+            }
         }
     }
 
