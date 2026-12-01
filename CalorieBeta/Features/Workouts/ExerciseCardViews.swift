@@ -495,7 +495,8 @@ struct StrengthExerciseView: View {
         }
         .sheet(isPresented: $showingTargets) {
             if let plan = suggestedPlan {
-                ProgressionTargetsReview(exercise: exercise, history: progressionHistory, routineID: routineID, initialPlan: plan) { reviewed in
+                ProgressionTargetsReview(exercise: exercise, history: progressionHistory, routineID: routineID,
+                                         initialPlan: plan, onClose: { showingTargets = false }) { reviewed in
                     let before = exercise
                     exercise = ProgressionRules.applying(reviewed, to: exercise)
                     targetUndo = (before, exercise)
@@ -571,7 +572,7 @@ struct ProgressionTargetsReview: View {
     let routineID: String?
     let onApply: (ProgressionPlan) -> Void
     let forFutureSession: Bool
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @State private var plan: ProgressionPlan
     @State private var increment: Double
     @State private var lighterSession = false
@@ -598,11 +599,13 @@ struct ProgressionTargetsReview: View {
 
     init(exercise: RoutineExercise, history: [WorkoutSessionLog], routineID: String? = nil, initialPlan: ProgressionPlan,
          forFutureSession: Bool = false,
+         onClose: @escaping () -> Void,
          onApply: @escaping (ProgressionPlan) -> Void) {
         self.exercise = exercise
         self.history = history
         self.routineID = routineID
         self.onApply = onApply
+        self.onClose = onClose
         self.forFutureSession = forFutureSession
         var review = initialPlan
         review.targets.removeAll { target in exercise.sets.contains { $0.id == target.id && $0.isCompleted } }
@@ -721,7 +724,7 @@ struct ProgressionTargetsReview: View {
                     Button(forFutureSession ? "Use in review" : "Use these targets") {
                         guard let reviewedPlan else { return }
                         onApply(reviewedPlan)
-                        dismiss()
+                        onClose()
                     }
                     .buttonStyle(AppActionButtonStyle(.primary))
                     .disabled(reviewedPlan == nil)
@@ -731,16 +734,15 @@ struct ProgressionTargetsReview: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onClose() }
+                        .accessibilityIdentifier("progression_cancel")
+                }
                 if focusedField != nil {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { focusedField = nil }
                             .accessibilityIdentifier("progression_finish_edit")
                     }
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { focusedField = nil }
                 }
             }
             .onChange(of: increment) { _, _ in refreshTargets() }

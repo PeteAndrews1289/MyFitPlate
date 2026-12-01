@@ -81,7 +81,7 @@ struct WorkoutNextSessionReviewView: View {
             .sheet(item: $selected) { row in
                 if let plan = reviewed[row.id] ?? row.plan, currentOwner == context.ownerID {
                     ProgressionTargetsReview(exercise: row.exercise, history: history, routineID: context.routineID,
-                                             initialPlan: plan, forFutureSession: true) { plan in
+                                             initialPlan: plan, forFutureSession: true, onClose: { selected = nil }) { plan in
                         do {
                             let latest = try currentProgram()
                             try WorkoutNextSessionRules.validate(context, program: latest, ownerID: context.ownerID,

@@ -7,6 +7,7 @@
 
 import CoreText
 import UIKit
+import Vision
 import XCTest
 
 final class MyFitPlateUITests: XCTestCase {
@@ -194,6 +195,24 @@ final class MyFitPlateUITests: XCTestCase {
         let frame = element.frame
         return !ink.isEmpty && frame.width + 1 >= ink.width && frame.height + 1 >= ink.height
             && app.frame.insetBy(dx: -1, dy: -1).contains(frame)
+    }
+
+    /// On iOS 18, UIKit can flag a fully rendered single-line placeholder as clipped.
+    /// Accept the finding only if the expected text is visible inside the field itself.
+    @MainActor
+    private func showsCompletePlaceholder(_ text: String, in field: XCUIElement) throws -> Bool {
+        guard field.placeholderValue == text, field.isHittable,
+              let image = field.screenshot().image.cgImage else { return false }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .fast
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        return request.results?.contains { observation in
+            let bounds = observation.boundingBox
+            return observation.topCandidates(1).first?.string == text &&
+                bounds.minX > 0 && bounds.maxX < 1 && bounds.minY > 0 && bounds.maxY < 1
+        } == true
     }
 
     @MainActor
@@ -720,11 +739,16 @@ final class MyFitPlateUITests: XCTestCase {
         XCTAssertLessThan(summary.frame.minY, list.frame.minY)
 
         let searchField = app.searchFields.firstMatch
-        let visibleBottom = searchField.exists ? min(searchField.frame.minY, app.frame.maxY) : app.frame.maxY
+        let screen = app.frame
+        let search = searchField.exists ? searchField.frame.intersection(screen) : .null
+        // Navigation places search above the list on older iOS and below it on newer iOS.
+        let searchAtTop = !search.isNull && search.midY < screen.midY
+        let visibleTop = max(summary.frame.maxY, searchAtTop ? search.maxY : screen.minY)
+        let visibleBottom = !search.isNull && !searchAtTop ? search.minY : screen.maxY
         for identifier in ["recipe_open_demo-recipe-oats", "recipe_open_demo-recipe-salmon"] {
             let row = app.buttons[identifier]
             XCTAssertTrue(row.isHittable, "The first recipes should be available without scrolling past a dashboard.")
-            XCTAssertGreaterThanOrEqual(row.frame.minY, summary.frame.maxY)
+            XCTAssertGreaterThanOrEqual(row.frame.minY, visibleTop)
             XCTAssertLessThanOrEqual(row.frame.maxY, visibleBottom)
         }
 
@@ -2548,6 +2572,9 @@ final class MyFitPlateUITests: XCTestCase {
             XCTAssertLessThanOrEqual(container.frame.maxX, app.frame.maxX + 1)
 
             try performTextClippingAuditWithTimeoutRetry(on: app) { issue in
+                if destination.route == "settings", let search = issue.element, search.elementType == .searchField {
+                    return try self.showsCompletePlaceholder("Find a setting", in: search)
+                }
                 guard destination.route == "settings-water", let field = issue.element,
                       field.elementType == .textField, field.identifier == "water_target_amount",
                       let amount = field.value as? String, let number = Double(amount),
@@ -3489,6 +3516,9 @@ final class MyFitPlateUITests: XCTestCase {
                 "-screenshot-screen",
                 screen.route
             ]
+            if screen.route == "fasting-detail" {
+                app.launchArguments += ["-ui-testing-fasting-no-projection", "-ui-testing-reset-fasting"]
+            }
             app.launch()
 
             let container = app.descendants(matching: .any)
@@ -3537,6 +3567,9 @@ final class MyFitPlateUITests: XCTestCase {
                 "-UIPreferredContentSizeCategoryName",
                 "UICTContentSizeCategoryAccessibilityXXXL"
             ]
+            if screen.route == "fasting-detail" {
+                app.launchArguments += ["-ui-testing-fasting-no-projection", "-ui-testing-reset-fasting"]
+            }
             app.launch()
 
             let container = app.descendants(matching: .any)
@@ -4016,7 +4049,7 @@ final class MyFitPlateUITests: XCTestCase {
                 "-ui-testing",
                 "-screenshot-mode",
                 "-screenshot-screen",
-                "add-meal-plan"
+                "meal-plan"
             ]
             if configuration.dark {
                 app.launchArguments.append("-screenshot-dark-mode")
@@ -4029,11 +4062,17 @@ final class MyFitPlateUITests: XCTestCase {
             }
             app.launch()
 
+            let addMeal = app.buttons["meal_plan_add_meal"]
+            XCTAssertTrue(addMeal.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            addMeal.tap()
             let container = app.descendants(matching: .any)["add_meal_plan_screen"]
             XCTAssertTrue(container.waitForExistence(timeout: 10))
-            XCTAssertTrue(app.navigationBars["Add meal"].waitForExistence(timeout: 5))
-            let createMenu = app.buttons["planner_create_menu"]
-            XCTAssertTrue(createMenu.isHittable)
+            let bar = app.navigationBars["Add meal"]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5))
+            let createMenu = bar.buttons["planner_create_menu"]
+            XCTAssertTrue(createMenu.waitForExistence(timeout: 8), bar.debugDescription)
+            XCTAssertTrue(createMenu.isEnabled)
+            XCTAssertTrue(bar.frame.intersects(createMenu.frame))
             XCTAssertGreaterThanOrEqual(container.frame.minX, app.frame.minX - 1)
             XCTAssertLessThanOrEqual(container.frame.maxX, app.frame.maxX + 1)
 
@@ -4045,8 +4084,12 @@ final class MyFitPlateUITests: XCTestCase {
             screenshot.name = "Add Saved Recipe - \(configuration.name)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
-            createMenu.tap()
-            XCTAssertTrue(app.buttons["Create recipe"].waitForExistence(timeout: 5))
+            // iOS 18 exposes the menu label and its tappable button as nested elements.
+            createMenu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let createRecipe = app.buttons["planner_create_recipe"]
+            XCTAssertTrue(createRecipe.waitForExistence(timeout: 5))
+            createRecipe.tap()
+            XCTAssertTrue(app.navigationBars["Create Recipe"].waitForExistence(timeout: 8))
         }
     }
 
@@ -4090,7 +4133,9 @@ final class MyFitPlateUITests: XCTestCase {
             if configuration.accessibilityText {
                 container.swipeUp()
                 try performTextClippingAuditWithTimeoutRetry(on: app) { issue in
-                    issue.element == nil
+                    guard let field = issue.element else { return true }
+                    guard field.elementType == .textField, field.identifier == "shoe_edit_nickname" else { return false }
+                    return try self.showsCompletePlaceholder("Nickname (optional)", in: field)
                 }
 
                 let lowerContentScreenshot = XCTAttachment(screenshot: app.screenshot())

@@ -20,7 +20,11 @@ final class StrengthExperienceUITests: XCTestCase {
         replace(target, with: "45", in: app)
         dismissTargetKeyboard(app)
         XCTAssertTrue(app.buttons["progression_apply"].isEnabled)
-        app.buttons["Cancel"].tap()
+        let reviewBar = app.navigationBars["Next set targets"]
+        let cancel = reviewBar.buttons["progression_cancel"]
+        XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        cancel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(reviewBar.waitForNonExistence(timeout: 8), "Cancel must return to the workout before editing a logged set")
 
         let weight = firstWeight(app)
         let complete = firstComplete(app)
@@ -60,6 +64,10 @@ final class StrengthExperienceUITests: XCTestCase {
         XCTAssertEqual(target.value as? String, "406")
         app.typeText("0")
         XCTAssertEqual(target.value as? String, "4060", "Validation must not interrupt a multi-digit edit")
+
+        let reps = app.textFields["progression_reps_1"]
+        replace(reps, with: "9", in: app)
+        XCTAssertEqual(target.value as? String, "4060", "Tapping reps must switch the number pad to that field")
         dismissTargetKeyboard(app)
         XCTAssertFalse(app.buttons["progression_apply"].isEnabled)
         attach(app, "Strength - target validation preserves typing focus")
@@ -109,6 +117,7 @@ final class StrengthExperienceUITests: XCTestCase {
         reveal(untouchedWeight, in: app)
         XCTAssertEqual(numericValue(untouchedWeight), 43)
         replace(weight, with: "135", in: app)
+        dismissTargetKeyboard(app)
         replace(reps, with: "9", in: app)
         dismissTargetKeyboard(app)
         let lighter = app.switches["progression_lighter"]
@@ -471,6 +480,8 @@ final class StrengthExperienceUITests: XCTestCase {
         let finish = app.buttons["progression_finish_edit"]
         let done = finish.exists ? finish : app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 5)); done.tap()
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.buttons["progression_apply"].waitForExistence(timeout: 5))
     }
 
@@ -525,17 +536,25 @@ final class StrengthExperienceUITests: XCTestCase {
 
     @MainActor
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, preferEarlier: Bool = false) {
+        let bounds = app.frame
+        let keyboard = app.keyboards.firstMatch
+        let keyboardFrame = keyboard.exists ? keyboard.frame : .zero
+        // Keep the drag and the target above the number pad and its input toolbar.
+        let top = bounds.minY + 105
+        let bottom = keyboardFrame.isEmpty ? bounds.maxY - 90 : min(bounds.maxY - 90, keyboardFrame.minY - 72)
+        let height = bottom - top
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let x = bounds.width * 0.06
         var searchEarlier = preferEarlier
         var missingSteps = 0
         var searchLeg = 2
         for _ in 0..<16 {
             let exists = element.exists
             let frame = exists ? element.frame : .zero
-            if exists, element.isHittable,
-               frame.minY >= app.frame.minY + 105, frame.maxY < app.frame.maxY - 90 { return }
+            if exists, element.isHittable, frame.minY >= top, frame.maxY < bottom { return }
             let above: Bool
             if exists && !frame.isEmpty {
-                above = frame.midY < app.frame.midY
+                above = frame.midY < top + height / 2
                 searchEarlier = above
                 missingSteps = 0
             } else {
@@ -549,8 +568,8 @@ final class StrengthExperienceUITests: XCTestCase {
                     searchLeg += 2
                 }
             }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: above ? 0.30 : 0.73))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: above ? 0.63 : 0.40))
+            let start = origin.withOffset(CGVector(dx: x, dy: top - bounds.minY + height * (above ? 0.23 : 0.78)))
+            let end = origin.withOffset(CGVector(dx: x, dy: top - bounds.minY + height * (above ? 0.65 : 0.36)))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         XCTAssertTrue(element.exists && element.isHittable, app.debugDescription)

@@ -79,7 +79,8 @@ struct StrengthSessionToolsView: View {
             }
             .sheet(item: $editingTargets) { exercise in
                 if let plan = plan(for: exercise) {
-                    ProgressionTargetsReview(exercise: exercise, history: history, routineID: routineID, initialPlan: plan) { reviewed in
+                    ProgressionTargetsReview(exercise: exercise, history: history, routineID: routineID,
+                                             initialPlan: plan, onClose: { editingTargets = nil }) { reviewed in
                         reviewedPlans[exercise.id] = reviewed; selectedExerciseIDs.insert(exercise.id)
                     }
                 }
