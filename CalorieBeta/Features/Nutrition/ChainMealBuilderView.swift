@@ -166,6 +166,7 @@ public struct ChainMealBuilderView: View {
                     .padding(.bottom, AppSpacing.group)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .accessibilityIdentifier("chain_builder_scroll")
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 stickyBottomBar
@@ -564,6 +565,7 @@ public struct ChainMealBuilderView: View {
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .appTextRole(.body)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("chain_builder_menu_search")
 
             if !menuSearchText.isEmpty {

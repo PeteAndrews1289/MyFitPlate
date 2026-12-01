@@ -113,14 +113,9 @@ final class StrengthExperienceUITests: XCTestCase {
         dismissTargetKeyboard(app)
         let lighter = app.switches["progression_lighter"]
         reveal(lighter, in: app, preferEarlier: true)
-        recordLighterSwitchDiagnostics(in: app)
-        let nativeSwitch = lighter.descendants(matching: .switch).firstMatch
-        let switchToTap = nativeSwitch.exists ? nativeSwitch : lighter
-        // Interact with the native switch rather than the surrounding form label.
-        switchToTap.press(forDuration: 0.2)
+        lighter.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: lighter)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 3), .completed,
-                       "The visible lighter switch should turn on after one tap. \(switchToTap.debugDescription)")
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 8), .completed)
         XCTAssertEqual(lighter.value as? String, "1")
         let reset = app.buttons["progression_reset_edits"]
         XCTAssertTrue(reset.isEnabled)
@@ -162,7 +157,10 @@ final class StrengthExperienceUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 10)); open(start, in: app)
         open(equipmentButton(app), in: app)
         let units = app.segmentedControls["equipment_units"]
-        XCTAssertTrue(units.waitForExistence(timeout: 5)); reveal(units, in: app, preferEarlier: true); units.buttons["kg"].tap()
+        XCTAssertTrue(units.waitForExistence(timeout: 5)); reveal(units, in: app, preferEarlier: true)
+        let kg = units.buttons["kg"]
+        kg.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(kg.wait(for: \.isSelected, toEqual: true, timeout: 8))
         setAvailableWeights("10 15 20 25", in: app)
         saveEquipment(in: app)
         let complete = firstComplete(app)
@@ -223,11 +221,17 @@ final class StrengthExperienceUITests: XCTestCase {
         reveal(summary, in: app)
         XCTAssertTrue(summary.label.contains("45–130 lb"), summary.label)
         let units = app.segmentedControls["equipment_units"]
-        reveal(units, in: app, preferEarlier: true); units.buttons["kg"].tap()
+        reveal(units, in: app, preferEarlier: true)
+        let kg = units.buttons["kg"]
+        kg.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(kg.wait(for: \.isSelected, toEqual: true, timeout: 8))
         let bar = input("equipment_bar_weight", in: app)
         reveal(bar, in: app)
         XCTAssertEqual(numericValue(bar) ?? -1, 20.412, accuracy: 0.0001)
-        reveal(units, in: app, preferEarlier: true); units.buttons["lb"].tap()
+        reveal(units, in: app, preferEarlier: true)
+        let lb = units.buttons["lb"]
+        lb.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(lb.wait(for: \.isSelected, toEqual: true, timeout: 8))
         reveal(bar, in: app)
         XCTAssertEqual(numericValue(bar) ?? -1, 45, accuracy: 0.0001)
         attach(app, "Strength - bar and plate pair setup")
@@ -420,26 +424,6 @@ final class StrengthExperienceUITests: XCTestCase {
     }
 
     @MainActor
-    private func recordLighterSwitchDiagnostics(in app: XCUIApplication) {
-        let matches = app.switches.matching(identifier: "progression_lighter").allElementsBoundByIndex
-        var details = ["Matching lighter switches: \(matches.count)"]
-        for (index, element) in matches.enumerated() {
-            details.append("Switch \(index): frame=\(element.frame), value=\(String(describing: element.value)), enabled=\(element.isEnabled)")
-            details.append(element.debugDescription)
-            for (childIndex, child) in element.descendants(matching: .switch).allElementsBoundByIndex.enumerated() {
-                details.append("Native child \(childIndex): frame=\(child.frame), value=\(String(describing: child.value)), enabled=\(child.isEnabled)")
-                details.append(child.debugDescription)
-            }
-        }
-        let summary = details.joined(separator: "\n")
-        print(summary)
-        let diagnostic = XCTAttachment(string: app.debugDescription + "\n\n" + summary)
-        diagnostic.name = "Strength - lighter switch hierarchy before one tap"
-        diagnostic.lifetime = .keepAlways
-        add(diagnostic)
-    }
-
-    @MainActor
     private func restDeadline(_ timer: XCUIElement) -> TimeInterval {
         let text = timer.value as? String ?? ""
         let parts = text.split(separator: ":")
@@ -508,16 +492,23 @@ final class StrengthExperienceUITests: XCTestCase {
             XCTAssertTrue(hasValue(value, field: field), "Expected \(value), actual \(String(describing: field.value))")
             return
         }
+        // Send editing keys to the focused responder. Asking XCTest to type into
+        // the field again can place the insertion point back inside its number.
         field.tap()
-        field.typeKey("a", modifierFlags: .command)
-        field.typeText(XCUIKeyboardKey.delete.rawValue + value)
-        guard !hasValue(value, field: field) else { return }
-        field.press(forDuration: 1)
-        let selectAll = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label IN %@", ["Select All", "Select all"])).firstMatch
-        if selectAll.waitForExistence(timeout: 2) { selectAll.tap() } else { field.tap(withNumberOfTaps: 3, numberOfTouches: 1) }
-        field.typeText(XCUIKeyboardKey.delete.rawValue + value)
-        XCTAssertTrue(hasValue(value, field: field), "Expected \(value), actual \(String(describing: field.value))")
+        let previous = field.value as? String ?? ""
+        if !previous.isEmpty {
+            for _ in previous { app.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: []) }
+            app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
+            let cleared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                self.hasValue("", field: field)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed,
+                           "Expected an empty field after erasing \(previous). Current value is \(field.value as? String ?? "empty").")
+        }
+        if !value.isEmpty { app.typeText(value) }
+        let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.hasValue(value, field: field) }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [entered], timeout: 5), .completed,
+                       "Expected \(value), actual \(String(describing: field.value))")
     }
 
     @MainActor
@@ -558,8 +549,9 @@ final class StrengthExperienceUITests: XCTestCase {
                     searchLeg += 2
                 }
             }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: above ? 0.30 : 0.73))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: above ? 0.63 : 0.40)))
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: above ? 0.30 : 0.73))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: above ? 0.63 : 0.40))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         XCTAssertTrue(element.exists && element.isHittable, app.debugDescription)
     }

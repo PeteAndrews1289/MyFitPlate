@@ -642,13 +642,8 @@ struct ProgressionTargetsReview: View {
                         }
                     }
                     .accessibilityIdentifier("progression_increment")
-                    LabeledContent(forFutureSession ? "Lighter future session" : "Lighter session today") {
-                        Toggle(forFutureSession ? "Lighter future session" : "Lighter session today", isOn: $lighterSession)
-                            .labelsHidden()
-                            .accessibilityLabel(forFutureSession ? "Lighter future session" : "Lighter session today")
-                            .accessibilityIdentifier("progression_lighter")
-                    }
-                    .accessibilityElement(children: .contain)
+                    Toggle(forFutureSession ? "Lighter future session" : "Lighter session today", isOn: $lighterSession)
+                        .accessibilityIdentifier("progression_lighter")
                     Text(editedFields.isEmpty
                          ? "Choose the increase your equipment allows. These options refresh the suggested targets."
                          : "Your edited targets stay fixed. These options refresh the other suggestions.")

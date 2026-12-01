@@ -1052,7 +1052,8 @@ final class MyFitPlateUITests: XCTestCase {
         XCTAssertLessThan(searchField.frame.minY, chainIdentity.frame.minY)
         XCTAssertLessThan(chainIdentity.frame.minY, category.frame.minY)
 
-        let menuScroll = app.scrollViews.firstMatch
+        let menuScroll = app.scrollViews["chain_builder_scroll"]
+        XCTAssertTrue(menuScroll.waitForExistence(timeout: 5))
         reveal(menuSearchField, in: menuScroll, topInset: 60, bottomInset: 160)
         focusAndType("Barbacoa", into: menuSearchField)
         XCTAssertTrue(app.buttons["chain_builder_ingredient_c_barbacoa"].waitForExistence(timeout: 5))
@@ -1062,6 +1063,7 @@ final class MyFitPlateUITests: XCTestCase {
 
         let whiteRice = app.buttons["chain_builder_ingredient_c_white_rice"]
         XCTAssertTrue(whiteRice.waitForExistence(timeout: 5))
+        reveal(whiteRice, in: menuScroll, topInset: 60, bottomInset: 160)
         XCTAssertTrue(whiteRice.isHittable)
         XCTAssertEqual(whiteRice.value as? String, "Selected")
         XCTAssertLessThan(whiteRice.frame.maxY, review.frame.minY - 8)

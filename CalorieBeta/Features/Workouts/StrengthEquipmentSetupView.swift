@@ -172,9 +172,9 @@ struct StrengthEquipmentSetupView: View {
                 StrengthGymEquipmentPickerView { selected in
                     kind = selected.kind; unit = selected.unit; meaning = selected.loadingMeaning
                     equipmentName = selected.name ?? ""; profileReference = selected.gymProfile
-                    setCanonical(selected.availableWeights, for: .weights)
-                    setCanonical([selected.barWeight], for: .bar)
-                    setCanonical(selected.plates, for: .plates)
+                    setCanonical(selected.availableWeights, for: .weights, in: selected.unit)
+                    setCanonical([selected.barWeight], for: .bar, in: selected.unit)
+                    setCanonical(selected.plates, for: .plates, in: selected.unit)
                     focusedField = nil
                 }
             }
@@ -340,7 +340,7 @@ struct StrengthEquipmentSetupView: View {
                 return
             }
             unit = next
-            for (field, pounds) in values { setCanonical(pounds, for: field) }
+            for (field, pounds) in values { setCanonical(pounds, for: field, in: next) }
             errorMessage = nil
         })
     }
@@ -361,7 +361,7 @@ struct StrengthEquipmentSetupView: View {
         })
     }
 
-    private func setCanonical(_ pounds: [Double], for field: EquipmentField) {
+    private func setCanonical(_ pounds: [Double], for field: EquipmentField, in unit: StrengthEquipment.Unit) {
         let text = Self.weightList(pounds, unit: unit)
         setText(text, for: field)
         canonicalFields[field] = CanonicalSnapshot(text: text, unit: unit, pounds: pounds)
@@ -409,7 +409,7 @@ struct StrengthEquipmentSetupView: View {
             return
         }
         let count = Int((((end - start) / step) + 0.000000001).rounded(.down))
-        setCanonical((0...count).map { start + Double($0) * step }, for: .weights)
+        setCanonical((0...count).map { start + Double($0) * step }, for: .weights, in: unit)
         errorMessage = nil
     }
 
@@ -418,14 +418,14 @@ struct StrengthEquipmentSetupView: View {
         self.kind = kind
         let metric = unit == .kg
         if kind == .barbell {
-            setCanonical([unit.storedWeight(metric ? 20 : 45)], for: .bar)
+            setCanonical([unit.storedWeight(metric ? 20 : 45)], for: .bar, in: unit)
             let plates = metric ? [20.0, 15, 10, 5, 2.5, 1.25] : [45.0, 25, 10, 5, 2.5]
-            setCanonical(plates.map(unit.storedWeight), for: .plates)
+            setCanonical(plates.map(unit.storedWeight), for: .plates, in: unit)
         } else {
             let start = metric && !machine ? 2.0 : 5.0
             let end = machine ? (metric ? 100.0 : 200.0) : (metric ? 50.0 : 100.0)
             let step = metric && !machine ? 2.0 : 5.0
-            setCanonical(stride(from: start, through: end, by: step).map(unit.storedWeight), for: .weights)
+            setCanonical(stride(from: start, through: end, by: step).map(unit.storedWeight), for: .weights, in: unit)
         }
         errorMessage = nil
     }
