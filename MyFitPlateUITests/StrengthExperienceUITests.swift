@@ -120,12 +120,12 @@ final class StrengthExperienceUITests: XCTestCase {
         dismissTargetKeyboard(app)
         replace(reps, with: "9", in: app)
         dismissTargetKeyboard(app)
-        let lighter = app.switches["progression_lighter"]
+        let load = app.segmentedControls["progression_session_load"]
+        let lighter = load.buttons["Lighter load"]
         reveal(lighter, in: app, preferEarlier: true)
-        lighter.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: lighter)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 8), .completed)
-        XCTAssertEqual(lighter.value as? String, "1")
+        XCTAssertTrue(load.buttons["Suggested load"].isSelected)
+        lighter.tap()
+        XCTAssertTrue(lighter.wait(for: \.isSelected, toEqual: true, timeout: 8))
         let reset = app.buttons["progression_reset_edits"]
         XCTAssertTrue(reset.isEnabled)
         reveal(weight, in: app)

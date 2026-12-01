@@ -634,6 +634,7 @@ struct ProgressionTargetsReview: View {
                         Text(trend.detail).appTextRole(.secondary).foregroundStyle(.secondary)
                         if trend.reviewLighterWeek && !forFutureSession {
                             Button("Review a lighter week") { showingLighterWeek = true }
+                                .buttonStyle(AppListButtonStyle())
                                 .accessibilityIdentifier("progression_lighter_week")
                         }
                     }
@@ -645,8 +646,12 @@ struct ProgressionTargetsReview: View {
                         }
                     }
                     .accessibilityIdentifier("progression_increment")
-                    Toggle(forFutureSession ? "Lighter future session" : "Lighter session today", isOn: $lighterSession)
-                        .accessibilityIdentifier("progression_lighter")
+                    Picker(forFutureSession ? "Future session load" : "Session load", selection: $lighterSession) {
+                        Text("Suggested load").tag(false)
+                        Text("Lighter load").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("progression_session_load")
                     Text(editedFields.isEmpty
                          ? "Choose the increase your equipment allows. These options refresh the suggested targets."
                          : "Your edited targets stay fixed. These options refresh the other suggestions.")
@@ -713,7 +718,6 @@ struct ProgressionTargetsReview: View {
             }
             .appFormStyle()
             .accessibilityIdentifier("progression_targets_form")
-            .buttonStyle(AppListButtonStyle())
             .sheet(isPresented: $showingLighterWeek) {
                 NavigationStack { WeekRescueView(initialReason: .lighterWeek) }
             }
