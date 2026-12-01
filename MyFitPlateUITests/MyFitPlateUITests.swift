@@ -4062,8 +4062,16 @@ final class MyFitPlateUITests: XCTestCase {
             }
             app.launch()
 
+            let workspace = app.segmentedControls["planner_workspace"]
+            if !workspace.waitForExistence(timeout: 10),
+               app.buttons["welcome_get_started"].exists, app.buttons["welcome_sign_in"].exists {
+                app.terminate()
+                app.launch()
+            }
+            XCTAssertTrue(workspace.waitForExistence(timeout: 10), app.debugDescription)
+            workspace.buttons["Plan"].tap()
             let addMeal = app.buttons["meal_plan_add_meal"]
-            XCTAssertTrue(addMeal.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertTrue(addMeal.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
             addMeal.tap()
             let container = app.descendants(matching: .any)["add_meal_plan_screen"]
             XCTAssertTrue(container.waitForExistence(timeout: 10))
