@@ -155,10 +155,27 @@ struct MealPlanSurveyView: View {
             if practicalEnabled {
                 DisclosureGroup("Meals to plan · \(weekBrief.mealTypes.count) selected") {
                     ForEach(MealPlanEditingRules.mealTypes, id: \.self) { slot in
-                        Toggle(slot, isOn: Binding(get: { weekBrief.mealTypes.contains(slot) }, set: { enabled in
-                            weekBrief.mealTypes.removeAll { $0 == slot }
-                            if enabled { weekBrief.mealTypes.append(slot) }
-                        })).accessibilityIdentifier("planner_slot_\(slot.lowercased())")
+                        let selected = weekBrief.mealTypes.contains(slot)
+                        Button {
+                            if weekBrief.mealTypes.contains(slot) {
+                                weekBrief.mealTypes.removeAll { $0 == slot }
+                            } else {
+                                weekBrief.mealTypes.append(slot)
+                            }
+                        } label: {
+                            HStack {
+                                Text(slot)
+                                Spacer()
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selected ? AppPalette.brandText : Color.secondary)
+                                    .accessibilityHidden(true)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("planner_slot_\(slot.lowercased())")
                     }
                 }
                 Toggle("Repeat meals from one batch", isOn: $weekBrief.repeatMeals)

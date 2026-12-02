@@ -11,17 +11,22 @@ final class DietTrackingUITests: XCTestCase {
         app.launch()
     }
 
+    @MainActor
     func testQuickLogMenuOpens() throws {
-        let quickLogButton = app.buttons["quick_log_button"]
-        let reports = app.buttons["tab_reports"]
-        let dockIsLaidOut = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard quickLogButton.exists, reports.exists else { return false }
-            let button = quickLogButton.frame, tab = reports.frame
-            return button.width >= 44 && button.height >= 44 && tab.width >= 44
-                && self.app.frame.contains(button) && tab.maxX <= button.minX
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [dockIsLaidOut], timeout: 15), .completed)
-        quickLogButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let quickLogButton = app.buttons["quick_log_button"].firstMatch
+        let reports = app.buttons["tab_reports"].firstMatch
+        XCTAssertTrue(quickLogButton.wait(for: \.isHittable, toEqual: true, timeout: 30), app.debugDescription)
+        XCTAssertTrue(reports.wait(for: \.isHittable, toEqual: true, timeout: 8), app.debugDescription)
+
+        let buttonFrame = quickLogButton.frame
+        let reportsFrame = reports.frame
+        XCTAssertGreaterThanOrEqual(buttonFrame.width, 44)
+        XCTAssertGreaterThanOrEqual(buttonFrame.height, 44)
+        XCTAssertGreaterThanOrEqual(reportsFrame.width, 44)
+        XCTAssertTrue(app.frame.contains(buttonFrame))
+        XCTAssertLessThanOrEqual(reportsFrame.maxX, buttonFrame.minX)
+
+        quickLogButton.tapFromCenter(in: app)
         XCTAssertTrue(app.textFields["food_search_field"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["food_search_action_barcode"].isHittable)
         XCTAssertTrue(app.buttons["food_search_action_camera"].isHittable)

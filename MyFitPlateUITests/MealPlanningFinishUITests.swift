@@ -10,14 +10,20 @@ final class MealPlanningFinishUITests: XCTestCase {
         let slots = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Meals to plan")).firstMatch
         // Recipe readiness is below this row. A native Form may virtualize the earlier row.
         reveal(slots, app: app, preferEarlier: true); slots.tap()
-        for name in ["breakfast", "dinner", "snack"] {
-            let toggle = app.switches["planner_slot_\(name)"]
-            set(toggle, to: "0", app: app)
-        }
+        selectMeal("breakfast", selected: false, at: 0.14, in: app)
+        selectMeal("dinner", selected: false, at: 0.5, in: app)
+        selectMeal("snack", selected: false, at: 0.94, in: app)
         XCTAssertTrue(slots.label.contains("1 selected"), app.debugDescription)
+        selectMeal("breakfast", selected: true, at: 0.94, in: app)
+        XCTAssertTrue(slots.label.contains("2 selected"), app.debugDescription)
+        selectMeal("breakfast", selected: false, at: 0.14, in: app)
         slots.tap()
         let repeatMeals = app.switches["planner_repeat_meals"]
-        set(repeatMeals, to: "0", app: app)
+        reveal(repeatMeals, app: app)
+        XCTAssertEqual(repeatMeals.value as? String, "1")
+        repeatMeals.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
+        let turnedOff = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: repeatMeals)
+        XCTAssertEqual(XCTWaiter.wait(for: [turnedOff], timeout: 8), .completed, app.debugDescription)
         let cooking = app.buttons["Cooking days and open meals"]
         reveal(cooking, app: app); cooking.tap()
         let lastDay = app.steppers["planner_cooking_day_6"]
@@ -57,8 +63,7 @@ final class MealPlanningFinishUITests: XCTestCase {
         let slots = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Meals to plan")).firstMatch
         reveal(slots, app: app); slots.tap()
         for slot in ["breakfast", "snack"] {
-            let toggle = app.switches.matching(NSPredicate(format: "label == %@", slot.capitalized)).firstMatch
-            set(toggle, to: "0", app: app)
+            selectMeal(slot, selected: false, at: 0.5, in: app)
         }
         slots.tap()
         let cooking = app.buttons["Cooking days and open meals"]
@@ -66,7 +71,9 @@ final class MealPlanningFinishUITests: XCTestCase {
         let preset = app.buttons["Use two cooking days"]
         reveal(preset, app: app); preset.tap()
         let open = app.buttons["planner_open_meals_5"]
-        reveal(open, app: app); open.tap()
+        // iOS 18 exposes this SwiftUI Menu as two overlapping buttons. Use the visible label.
+        reveal(open, app: app, needsHitPoint: false)
+        open.tapFromCenter(in: app, offset: CGVector(dx: -open.frame.width * 0.28, dy: 0))
         let dinner = app.buttons["Dinner"].firstMatch
         XCTAssertTrue(dinner.waitForExistence(timeout: 5), app.debugDescription)
         dinner.tap()
@@ -152,30 +159,32 @@ final class MealPlanningFinishUITests: XCTestCase {
         return app
     }
     @MainActor private func any(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
-    @MainActor private func set(_ toggle: XCUIElement, to value: String, app: XCUIApplication) {
-        reveal(toggle, app: app)
-        if toggle.value as? String != value {
-            // A Form switch exposes the full row as its frame; its center can be the label.
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        }
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: toggle)
-        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 4), .completed, app.debugDescription)
+    @MainActor private func selectMeal(_ name: String, selected: Bool, at horizontalPosition: CGFloat, in app: XCUIApplication) {
+        let row = app.buttons["planner_slot_\(name)"].firstMatch
+        reveal(row, app: app)
+        XCTAssertEqual(row.isSelected, !selected, app.debugDescription)
+        row.coordinate(withNormalizedOffset: CGVector(dx: horizontalPosition, dy: 0.5)).tap()
+        XCTAssertTrue(row.wait(for: \.isSelected, toEqual: selected, timeout: 8), app.debugDescription)
     }
-    @MainActor private func reveal(_ element: XCUIElement, app: XCUIApplication, preferEarlier: Bool = false) {
+    @MainActor private func reveal(_ element: XCUIElement, app: XCUIApplication, preferEarlier: Bool = false, needsHitPoint: Bool = true) {
         for _ in 0..<25 {
             let top = app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).map { $0.frame.maxY }.max() ?? 85
             let footer = [app.buttons["meal_plan_generate_plan"], app.buttons["planner_use_draft"]]
                 .filter { $0.exists && $0.isHittable }
             if element.exists, element.isHittable, footer.contains(where: { $0.identifier == element.identifier }) { return }
             let bottom = (footer.map { $0.frame.minY }.min() ?? app.frame.maxY - 50) - 12
-            if element.exists, element.isHittable, element.frame.minY >= top, element.frame.maxY <= bottom { return }
-            let origin = app.coordinate(withNormalizedOffset: .zero)
-            let lower = origin.withOffset(CGVector(dx: app.frame.midX, dy: top + (bottom - top) * 0.75))
-            let upper = origin.withOffset(CGVector(dx: app.frame.midX, dy: top + (bottom - top) * 0.25))
-            let searchEarlier = element.exists ? element.frame.minY < top : preferEarlier
-            if searchEarlier { upper.press(forDuration: 0.08, thenDragTo: lower) } else { lower.press(forDuration: 0.08, thenDragTo: upper) }
+            let frame = element.exists ? element.frame : .zero
+            if !frame.isEmpty, frame.minY >= top, frame.maxY <= bottom, !needsHitPoint || element.isHittable { return }
+            let middle = (top + bottom) / 2
+            let step = (bottom - top) / 3
+            let delta = frame.isEmpty ? (preferEarlier ? step : -step) : middle - frame.midY
+            let distance = max(-step, min(step, delta))
+            let start = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: app.frame.width * 0.12, dy: middle))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        XCTAssertTrue(element.exists && element.isHittable, app.debugDescription)
+        XCTFail("The requested element could not be revealed. \(app.debugDescription)")
     }
     @MainActor private func assertControl(_ element: XCUIElement, app: XCUIApplication) {
         XCTAssertTrue(element.isHittable); XCTAssertTrue(app.frame.contains(element.frame)); XCTAssertGreaterThanOrEqual(element.frame.height, 44)
