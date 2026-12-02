@@ -87,8 +87,16 @@ final class WaveTwoRestaurantDepthUITests: XCTestCase {
         reveal(reopened, app: app); XCTAssertTrue(reopened.label.contains("1")); reopened.tap()
         let template = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chipotle order'")).firstMatch
         XCTAssertTrue(template.waitForExistence(timeout: 8)); template.tap()
-        XCTAssertTrue(app.navigationBars["Review saved order"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Use saved nutrition and portions"].exists)
+        let review = app.navigationBars["Review saved order"]
+        XCTAssertTrue(review.waitForExistence(timeout: 15))
+        let useSaved = app.buttons["Use saved nutrition and portions"]
+        if !useSaved.waitForExistence(timeout: 8) || !useSaved.isHittable {
+            for _ in 0..<4 where !useSaved.isHittable { app.swipeUp() }
+        }
+        XCTAssertTrue(useSaved.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
         record(app, "Restaurant template reopen requires explicit source choice")
+        useSaved.tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["chain_builder_review_meal"].isHittable)
     }
 }

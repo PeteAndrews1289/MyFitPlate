@@ -124,7 +124,7 @@ jobs:
 
   ui-tests:
     name: UI tests · ${{ matrix.shard }}/4
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     concurrency:
       # Finish each running release shard so failures near its end remain visible.
       # Other checks, and shards that are already free, can test the new revision.
@@ -132,18 +132,11 @@ jobs:
       cancel-in-progress: ${{ !startsWith(github.head_ref, 'codex/release-') }}
     strategy:
       fail-fast: false
-      # Keep the native build and two UI groups on Apple Silicon; the other groups
-      # use the same iPhone simulator on Intel to avoid competing for that pool.
+      # On the Intel hosts, a single accessibility snapshot sometimes took longer
+      # than XCTest's entire audit deadline. Use the same Apple Silicon iPhone
+      # simulator for each group and let GitHub queue jobs as capacity opens.
       matrix:
-        include:
-          - shard: 3
-            runner: macos-15
-          - shard: 4
-            runner: macos-15
-          - shard: 2
-            runner: macos-15-intel
-          - shard: 1
-            runner: macos-15-intel
+        shard: [1, 2, 3, 4]
 
     steps:
       - name: Checkout
@@ -202,8 +195,8 @@ jobs:
             python3 scripts/ui_launch_retries.py UIInitialSummary.json --blocking-report UIBlockingFailures.txt > UIRetryTests.txt
             cat UIBlockingFailures.txt
             if [[ -s UIRetryTests.txt ]]; then
-              # XCTest never acquired the launch assertion. Keep that result, reboot the same
-              # simulator, and require actual passing receipts for each affected method.
+              # Keep the initial XCTest infrastructure error, reboot the simulator,
+              # and require a passing result for every affected method.
               retry_tests=()
               while IFS= read -r method; do retry_tests+=("-only-testing:MyFitPlateUITests/${method%()}"); done < UIRetryTests.txt
               xcrun simctl shutdown "$device"

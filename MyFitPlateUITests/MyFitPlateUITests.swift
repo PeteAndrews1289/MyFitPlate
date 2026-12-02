@@ -20,39 +20,16 @@ final class MyFitPlateUITests: XCTestCase {
     }
 
     @MainActor
-    @discardableResult
-    private func focus(_ field: XCUIElement) -> Bool {
-        let hittableExpectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "hittable == true"),
-            object: field
-        )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [hittableExpectation], timeout: 5),
-            .completed,
-            "The text field should be ready for input"
-        )
-
-        var receivedFocus = false
-        for attempt in 0..<3 where !receivedFocus {
-            if attempt == 0 {
-                field.tap()
-            } else {
-                field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            }
-            let focusExpectation = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "hasKeyboardFocus == true"),
-                object: field
-            )
-            receivedFocus = XCTWaiter.wait(for: [focusExpectation], timeout: 2) == .completed
-        }
-
-        return receivedFocus
+    private func focus(_ field: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     }
 
     @MainActor
-    private func focusAndType(_ text: String, into field: XCUIElement) {
-        focus(field)
-        field.typeText(text)
+    private func focusAndType(_ text: String, into field: XCUIElement, in app: XCUIApplication) {
+        focus(field, in: app)
+        app.typeText(text)
 
         let expectedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !expectedText.isEmpty else { return }
@@ -61,7 +38,7 @@ final class MyFitPlateUITests: XCTestCase {
             object: field
         )
         XCTAssertEqual(
-            XCTWaiter.wait(for: [valueExpectation], timeout: 3),
+            XCTWaiter.wait(for: [valueExpectation], timeout: 12),
             .completed,
             "The text field should contain the entered text"
         )
@@ -302,7 +279,7 @@ final class MyFitPlateUITests: XCTestCase {
         let searchField = app.textFields["food_search_field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5), "Food search field should appear")
 
-        focusAndType("Apple", into: searchField)
+        focusAndType("Apple", into: searchField, in: app)
 
         let firstResult = app.buttons
             .matching(NSPredicate(format: "label CONTAINS %@", "Test Kitchen Apple"))
@@ -325,7 +302,7 @@ final class MyFitPlateUITests: XCTestCase {
 
         let searchField = app.textFields["food_search_field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 8))
-        focusAndType("apple", into: searchField)
+        focusAndType("apple", into: searchField, in: app)
 
         XCTAssertTrue(app.staticTexts["Search could not load"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["We couldn't reach the food databases. Your saved and recent foods still work."].exists)
@@ -354,7 +331,7 @@ final class MyFitPlateUITests: XCTestCase {
         XCTAssertLessThan(mealPicker.frame.minY, searchField.frame.minY)
         XCTAssertLessThan(mealPicker.frame.minY, repeatSection.frame.minY)
 
-        focusAndType("apple", into: searchField)
+        focusAndType("apple", into: searchField, in: app)
 
         let result = app.buttons
             .matching(NSPredicate(format: "label CONTAINS %@", "Test Kitchen Apple"))
@@ -443,7 +420,7 @@ final class MyFitPlateUITests: XCTestCase {
 
         let searchField = app.textFields["food_search_field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 8))
-        focusAndType("salmon", into: searchField)
+        focusAndType("salmon", into: searchField, in: app)
 
         let canadaRow = app.buttons["food_picker_row_cnf_ui_4700"]
         XCTAssertTrue(canadaRow.waitForExistence(timeout: 5))
@@ -479,7 +456,7 @@ final class MyFitPlateUITests: XCTestCase {
         app.launch()
         let supplementSearchField = app.textFields["food_search_field"]
         XCTAssertTrue(supplementSearchField.waitForExistence(timeout: 8))
-        focusAndType("vitamin", into: supplementSearchField)
+        focusAndType("vitamin", into: supplementSearchField, in: app)
         supplementSearchField.typeText("\n")
 
         let supplementRow = app.buttons["food_picker_row_dsld_ui_42"]
@@ -1079,11 +1056,11 @@ final class MyFitPlateUITests: XCTestCase {
         let menuScroll = app.scrollViews["chain_builder_scroll"]
         XCTAssertTrue(menuScroll.waitForExistence(timeout: 5))
         reveal(menuSearchField, in: menuScroll, topInset: 60, bottomInset: 160)
-        focusAndType("Barbacoa", into: menuSearchField)
+        focusAndType("Barbacoa", into: menuSearchField, in: app)
         XCTAssertTrue(app.buttons["chain_builder_ingredient_c_barbacoa"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["chain_builder_ingredient_c_white_rice"].exists)
         app.buttons["Clear menu search"].tap()
-        focusAndType("\n", into: menuSearchField)
+        focusAndType("\n", into: menuSearchField, in: app)
 
         let whiteRice = app.buttons["chain_builder_ingredient_c_white_rice"]
         XCTAssertTrue(whiteRice.waitForExistence(timeout: 5))
@@ -1347,10 +1324,11 @@ final class MyFitPlateUITests: XCTestCase {
         XCTAssertTrue(fiber.waitForExistence(timeout: 5))
         XCTAssertEqual(fiber.value as? String, "0")
 
-        revealIncrementally(saturatedFat, in: app.scrollViews.firstMatch, bottomInset: 32)
-        XCTAssertTrue(focus(saturatedFat), "The saturated-fat field should own the keyboard")
-        saturatedFat.typeKey("a", modifierFlags: .command)
-        saturatedFat.typeText("3")
+        let correctionScroll = app.scrollViews.containing(.textField, identifier: "food_correction_saturatedFat").firstMatch
+        revealIncrementally(saturatedFat, in: correctionScroll, bottomInset: 32)
+        focus(saturatedFat, in: app)
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("3")
         XCTAssertEqual(saturatedFat.value as? String, "3")
         XCTAssertTrue(app.buttons["Save"].isEnabled)
         let keyboardDone = app.buttons["food_correction_keyboard_done"]
@@ -1379,7 +1357,7 @@ final class MyFitPlateUITests: XCTestCase {
         XCTAssertTrue(micronutrients.isHittable)
         micronutrients.tap()
 
-        let correctionScroll = app.scrollViews.firstMatch
+        let correctionScroll = app.scrollViews.containing(.textField, identifier: "food_correction_saturatedFat").firstMatch
         let vitaminA = app.textFields["food_correction_vitaminA"]
         revealIncrementally(vitaminA, in: correctionScroll, maxAttempts: 8, bottomInset: 24)
         if !vitaminA.exists {
@@ -1393,7 +1371,7 @@ final class MyFitPlateUITests: XCTestCase {
             "Expanding vitamins and minerals should expose the editable nutrient fields"
         )
         XCTAssertTrue(vitaminA.isHittable)
-        focusAndType("5", into: vitaminA)
+        focusAndType("5", into: vitaminA, in: app)
         XCTAssertEqual(vitaminA.value as? String, "5")
 
         let keyboardDone = app.buttons["food_correction_keyboard_done"]

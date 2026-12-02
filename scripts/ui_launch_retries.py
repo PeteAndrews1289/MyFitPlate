@@ -1,4 +1,4 @@
-"""List cases eligible for one fresh-simulator retry after XCTest could not launch the app."""
+"""List cases eligible for one rebooted-simulator retry after an XCTest infrastructure failure."""
 
 import argparse
 import json
@@ -9,28 +9,34 @@ from pathlib import Path
 LAUNCH_FAILURE = re.compile(
     r"Failed to get background assertion for target app with pid \d+: Timed out while acquiring background assertion\.?"
 )
+AUDIT_TIMEOUT = (
+    'failed: caught error: "Error Domain=com.apple.xcode.xctest.accessibilityAudit '
+    'Code=-56 "Audit failed to complete in time" '
+    'UserInfo={NSLocalizedDescription=Audit failed to complete in time}"'
+)
 
 
 def classify_failures(summary):
     if summary.get("result") != "Failed" or not summary.get("testFailures"):
         return [], ["Missing XCTest failure details"]
 
-    launch = set()
+    retryable = set()
     assertions = set()
     incomplete = False
     for failure in summary["testFailures"]:
         identifier = failure.get("testIdentifierString", "")
+        message = failure.get("failureText", "").strip()
         if not re.fullmatch(r"\w+/test\w+\(\)", identifier):
             incomplete = True
-        elif LAUNCH_FAILURE.fullmatch(failure.get("failureText", "").strip()):
-            launch.add(identifier)
+        elif LAUNCH_FAILURE.fullmatch(message) or message == AUDIT_TIMEOUT:
+            retryable.add(identifier)
         else:
             assertions.add(identifier)
 
     blocking = sorted(assertions)
-    if incomplete or len(launch | assertions) != summary.get("failedTests"):
+    if incomplete or len(retryable | assertions) != summary.get("failedTests"):
         blocking.append("Incomplete XCTest failure inventory")
-    return sorted(launch - assertions), blocking
+    return sorted(retryable - assertions), blocking
 
 
 if __name__ == "__main__":

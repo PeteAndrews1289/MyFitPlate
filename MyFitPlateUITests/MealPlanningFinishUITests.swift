@@ -75,7 +75,7 @@ final class MealPlanningFinishUITests: XCTestCase {
         app.buttons["meal_plan_generate_plan"].tap()
         let use = app.buttons["planner_use_draft"]
         XCTAssertTrue(use.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(use.isEnabled, app.debugDescription)
+        XCTAssertTrue(use.wait(for: \.isEnabled, toEqual: true, timeout: 15), app.debugDescription)
         let openDinner = app.staticTexts["Left open · Dinner"]
         reveal(openDinner, app: app); XCTAssertTrue(openDinner.exists)
         record(app, "Practical week - reviewed open dinner and shared batches")

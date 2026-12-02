@@ -27,6 +27,8 @@ final class WaveFourWorkoutUITests: XCTestCase {
         let nextDeadline = deadline(rest)
         XCTAssertLessThan(nextDeadline, extendedDeadline - 10,
                           "A new completed set starts its full rest instead of inheriting the previous +90s rest.")
+        extendRestForEditing(in: app)
+        let editingDeadline = deadline(rest)
         XCTAssertEqual(firstRow.textFields["set_weight_1"].firstMatch.value as? String, weight)
         XCTAssertEqual(firstRow.textFields["set_reps_1"].firstMatch.value as? String, reps)
 
@@ -34,7 +36,7 @@ final class WaveFourWorkoutUITests: XCTestCase {
         waitValue(first, "Not completed")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(any(app, "workout_input_context").label.contains("Reps"))
-        XCTAssertEqual(deadline(rest), nextDeadline, accuracy: 2,
+        XCTAssertEqual(deadline(rest), editingDeadline, accuracy: 2,
                        "Editing an earlier set must leave the later set's rest unchanged.")
         let input = firstRow.textFields["set_reps_1"].firstMatch
         XCTAssertTrue(input.isHittable)
@@ -61,6 +63,7 @@ final class WaveFourWorkoutUITests: XCTestCase {
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'set_complete_' ")).firstMatch
         reveal(first, app: app); first.tap()
         waitValue(first, "Completed")
+        extendRestForEditing(in: app)
         let next = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'set_complete_' AND value == 'Not completed'")).firstMatch
         let nextID = next.identifier
         let input = row(nextID, app: app).textFields.firstMatch
@@ -99,6 +102,7 @@ final class WaveFourWorkoutUITests: XCTestCase {
         XCTAssertGreaterThan(originalReps, 0)
         reveal(first, app: app); first.tap()
         waitValue(first, "Completed")
+        extendRestForEditing(in: app)
 
         let next = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'set_complete_' AND value == 'Not completed'")).firstMatch
         let nextID = next.identifier
@@ -222,7 +226,16 @@ final class WaveFourWorkoutUITests: XCTestCase {
 
     private func waitValue(_ element: XCUIElement, _ value: String) {
         let check = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [check], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [check], timeout: 12), .completed,
+                       "Expected \(element.identifier) to become \(value), got \(String(describing: element.value)).")
+    }
+
+    // These cases exercise input during a live rest. Keep the timer running
+    // through keyboard interaction even when the simulator types slowly.
+    private func extendRestForEditing(in app: XCUIApplication) {
+        let add = app.buttons["workout_rest_add"]
+        XCTAssertTrue(add.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        for _ in 0..<3 { add.tap() }
     }
 
     private func deadline(_ element: XCUIElement) -> TimeInterval {
@@ -266,15 +279,12 @@ final class WaveFourWorkoutUITests: XCTestCase {
 
     private func replace(_ field: XCUIElement, with value: String, app: XCUIApplication) {
         reveal(field, app: app); field.tap()
-        field.typeKey("a", modifierFlags: .command)
-        field.typeText(XCUIKeyboardKey.delete.rawValue + value)
-        if (field.value as? String) != value {
-            field.press(forDuration: 1)
-            let select = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Select All", "Select all"])).firstMatch
-            if select.waitForExistence(timeout: 2) { select.tap() } else { field.tap(withNumberOfTaps: 3, numberOfTouches: 1) }
-            field.typeText(XCUIKeyboardKey.delete.rawValue + value)
-        }
-        XCTAssertEqual(field.value as? String, value)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        // Keep replacement keystrokes on the existing responder. Addressing
+        // the field again can move the caret and discard the selection.
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText(value)
+        waitValue(field, value)
     }
 
     private func record(_ app: XCUIApplication, _ name: String) {

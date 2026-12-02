@@ -34,3 +34,13 @@ class LaunchRetryTests(unittest.TestCase):
 
     def test_other_timeouts_stay_blocking(self):
         self.assertEqual(self.classify([(self.first, "Timed out waiting for a saved workout")], 1), ([], [self.first]))
+
+    def test_only_an_unfinished_apple_audit_is_retryable(self):
+        timeout = (
+            'failed: caught error: "Error Domain=com.apple.xcode.xctest.accessibilityAudit '
+            'Code=-56 "Audit failed to complete in time" UserInfo={NSLocalizedDescription=Audit failed to complete in time}"'
+        )
+        self.assertEqual(self.classify([(self.first, timeout)], 1), ([self.first], []))
+        for failure in ("Text is clipped", timeout.replace("Code=-56", "Code=-55"), timeout + " and the receipt was missing"):
+            with self.subTest(failure=failure):
+                self.assertEqual(self.classify([(self.first, timeout), (self.first, failure)], 1), ([], [self.first]))

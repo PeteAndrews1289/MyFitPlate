@@ -507,25 +507,32 @@ final class StrengthExperienceUITests: XCTestCase {
         // the field again can place the insertion point back inside its number.
         field.tap()
         let previous = field.value as? String ?? ""
-        if !previous.isEmpty {
+        if !hasValue("", field: field) {
             for _ in previous { app.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: []) }
             app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
             let cleared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 self.hasValue("", field: field)
             }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed,
+            XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 12), .completed,
                            "Expected an empty field after erasing \(previous). Current value is \(field.value as? String ?? "empty").")
         }
         if !value.isEmpty { app.typeText(value) }
         let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.hasValue(value, field: field) }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [entered], timeout: 5), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [entered], timeout: 12), .completed,
                        "Expected \(value), actual \(String(describing: field.value))")
     }
 
     @MainActor
     private func hasValue(_ expected: String, field: XCUIElement) -> Bool {
         let actual = field.value as? String ?? ""
-        return actual == expected || (expected.isEmpty && actual == (field.placeholderValue ?? ""))
+        if actual == expected { return true }
+        guard expected.isEmpty else { return false }
+        if actual == field.placeholderValue { return true }
+        // Some iOS versions return a SwiftUI field's prompt as its value
+        // and omit placeholderValue when the field has an accessibility label.
+        if field.identifier.hasPrefix("progression_weight_") { return actual == "Weight" }
+        if field.identifier.hasPrefix("progression_reps_") { return actual == "Reps" }
+        return false
     }
 
     @MainActor
