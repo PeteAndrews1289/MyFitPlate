@@ -132,11 +132,12 @@ jobs:
       cancel-in-progress: ${{ !startsWith(github.head_ref, 'codex/release-') }}
     strategy:
       fail-fast: false
-      # On the Intel hosts, a single accessibility snapshot sometimes took longer
-      # than XCTest's entire audit deadline. Use the same Apple Silicon iPhone
-      # simulator for each group and let GitHub queue jobs as capacity opens.
+      # Request the next simulator when a group finishes. GitHub has cancelled
+      # unassigned macOS jobs when all four groups and the unit job asked at once.
+      max-parallel: 2
       matrix:
-        shard: [1, 2, 3, 4]
+        # Start the longer workout and diary groups before the shortest group.
+        shard: [2, 3, 4, 1]
 
     steps:
       - name: Checkout

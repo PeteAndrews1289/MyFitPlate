@@ -214,20 +214,26 @@ final class WaveZeroCompletionUITests: XCTestCase {
     @MainActor
     func testExportFailureShowsErrorAndNeverOpensAnEmptyShare() {
         let app = launch("settings", flags: ["-ui-testing-export-failure"])
-        XCTAssertTrue(any(app, "settings_screen").waitForExistence(timeout: 15))
-        let data = app.buttons["settings_open_data"]
-        reveal(data, app: app)
+        let directory = any(app, "settings_screen")
+        XCTAssertTrue(directory.waitForExistence(timeout: 15))
+        let data = directory.buttons["settings_open_data"].firstMatch
+        let search = app.searchFields.firstMatch
+        for _ in 0..<5 {
+            let bottom = search.exists && search.frame.midY > app.frame.midY ? search.frame.minY : app.frame.maxY
+            if data.exists && data.isHittable && data.frame.maxY < bottom { break }
+            directory.swipeUp()
+        }
         XCTAssertTrue(data.isHittable)
         data.tap()
-        XCTAssertTrue(any(app, "settings_category_data").waitForExistence(timeout: 5))
-        let export = app.buttons["settings_export_start"].firstMatch
-        reveal(export, app: app)
-        XCTAssertTrue(export.exists, app.debugDescription)
+        let page = any(app, "settings_category_data")
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        let export = page.buttons["settings_export_start"].firstMatch
+        XCTAssertTrue(export.isHittable, app.debugDescription)
         export.tap()
-        let error = any(app, "settings_export_error")
-        reveal(error, app: app)
+        let error = page.staticTexts["settings_export_error"].firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 10))
         XCTAssertTrue(export.label.contains("Retry export"))
+        XCTAssertTrue(export.isHittable, "The export error should leave Retry available in Settings.")
         record(app, "Export - failed domain is visible")
     }
 

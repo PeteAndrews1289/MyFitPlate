@@ -65,7 +65,12 @@ final class SupportingDesignUITests: XCTestCase {
         XCTAssertTrue(add.label.contains("500 mL"), "The button must state its actual increment.")
         XCTAssertTrue(add.isHittable)
         let tracking = app.switches["hydration_design_tracking_only"]
-        tracking.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let nativeSwitch = tracking.descendants(matching: .switch).firstMatch
+        let control = nativeSwitch.exists ? nativeSwitch : tracking
+        XCTAssertEqual(control.value as? String, "1")
+        control.tap()
+        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: control)
+        XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed, control.debugDescription)
         let target = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "/ 2,000 mL", "/ 2000 mL"), object: progress)
         XCTAssertEqual(XCTWaiter.wait(for: [target], timeout: 5), .completed)
