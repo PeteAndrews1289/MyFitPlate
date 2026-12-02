@@ -362,16 +362,12 @@ final class WaveFourDailyTasksUITests: XCTestCase {
         let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'exercise_options_' ")).firstMatch
         reveal(options, app: app); options.tap()
         let information = app.buttons["History & technique"]
-        XCTAssertTrue(information.waitForExistence(timeout: 5))
-        XCTAssertTrue(information.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        information.tap()
+        information.tapFromCenter(in: app)
         let section = app.segmentedControls["exercise_information_section"]
-        if !section.waitForExistence(timeout: 3), information.exists, information.isHittable {
-            // XCTest can leave the system menu on screen after reporting a tap.
-            information.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
         XCTAssertTrue(section.waitForExistence(timeout: 8), app.debugDescription)
-        section.buttons["Technique"].tap()
+        let technique = section.buttons["Technique"]
+        technique.tapFromCenter(in: app)
+        XCTAssertTrue(technique.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
         let cue = any(app, "exercise_technique_cue")
         XCTAssertTrue(cue.waitForExistence(timeout: 8))
         let firstViewport = XCTAttachment(screenshot: app.screenshot())

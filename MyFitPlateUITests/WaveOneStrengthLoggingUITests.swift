@@ -139,26 +139,53 @@ final class WaveOneStrengthLoggingUITests: XCTestCase {
     }
 
     @MainActor
-    func testLargestTextKeyboardCommandsRemainReachableWithoutLoggingOnNext() {
+    func testLargestTextKeyboardCommandsRemainReachableWithoutLoggingOnNext() throws {
         let app = launch(flags: ["-screenshot-dark-mode", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let complete = firstCompletion(app)
         let setID = complete.identifier.replacingOccurrences(of: "set_complete_", with: "")
-        let weight = element(app, "strength_set_row_" + setID).textFields["set_weight_1"].firstMatch
-        reveal(weight, app: app); weight.tap()
+        let row = element(app, "strength_set_row_" + setID)
+        let weight = row.textFields["set_weight_1"].firstMatch
+        let reps = row.textFields["set_reps_1"].firstMatch
+        let context = element(app, "workout_input_context")
         let next = app.buttons["workout_input_next"]
+        let previous = app.buttons["workout_input_previous"]
+        let logSet = app.buttons["workout_input_complete"]
+        let done = app.buttons["workout_input_done"]
+        app.buttons["workout_current_set"].tap()
+        reveal(weight, app: app); weight.tap()
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         assertKeyboardCommandBounds(app)
+
+        // These touches are two points inside the edges of the intended 44-point controls.
+        let right = CGVector(dx: 20, dy: 0)
+        let left = CGVector(dx: -20, dy: 0)
         XCTAssertTrue(next.isHittable)
-        next.tap()
-        XCTAssertTrue(element(app, "strength_set_row_" + setID).textFields["set_reps_1"].firstMatch.isHittable)
-        XCTAssertTrue(app.buttons["workout_input_previous"].isHittable)
-        XCTAssertTrue(app.buttons["workout_input_complete"].isHittable)
-        XCTAssertTrue(app.buttons["workout_input_done"].isHittable)
+        next.tapFromCenter(in: app, offset: right)
+        XCTAssertTrue(context.label.contains("Reps"))
+        XCTAssertTrue(reps.isHittable)
+        XCTAssertTrue(previous.isHittable)
+        previous.tapFromCenter(in: app, offset: left)
+        XCTAssertTrue(context.label.contains("Load in"))
+        next.tapFromCenter(in: app, offset: right)
+        XCTAssertTrue(context.label.contains("Reps"))
+
+        let initialReps = try XCTUnwrap(Int(reps.value as? String ?? ""))
+        app.buttons["workout_input_decrease"].tapFromCenter(in: app, offset: CGVector(dx: 0, dy: 20))
+        reps.assertTextValue(String(initialReps - 1), within: row)
+        app.buttons["workout_input_increase"].tapFromCenter(in: app, offset: CGVector(dx: 0, dy: -20))
+        reps.assertTextValue(String(initialReps), within: row)
+        XCTAssertTrue(logSet.isHittable)
+        XCTAssertTrue(done.isHittable)
         XCTAssertEqual(complete.value as? String, "Not completed")
         record(app, "Strength - large text keyboard commands")
-        app.buttons["workout_input_done"].tap()
+        done.tapFromCenter(in: app, offset: right)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertEqual(complete.value as? String, "Not completed")
+
+        app.buttons["workout_current_set"].tap()
+        reveal(reps, app: app); reps.tap()
+        logSet.tapFromCenter(in: app, offset: left)
+        XCTAssertEqual(complete.value as? String, "Completed")
     }
 
     @MainActor
@@ -190,13 +217,21 @@ final class WaveOneStrengthLoggingUITests: XCTestCase {
 
     @MainActor
     private func assertKeyboardCommandBounds(_ app: XCUIApplication) {
+        let screen = app.frame
+        var previousCenter: CGFloat?
         for suffix in ["previous", "decrease", "increase", "next", "complete", "done"] {
             let button = app.buttons["workout_input_" + suffix]
             XCTAssertTrue(button.exists)
-            XCTAssertGreaterThanOrEqual(button.frame.minX, app.frame.minX - 1, suffix)
-            XCTAssertLessThanOrEqual(button.frame.maxX, app.frame.maxX + 1, suffix)
-            XCTAssertGreaterThanOrEqual(button.frame.width, 43.5, suffix)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 43.5, suffix)
+            let frame = button.frame
+            XCTAssertGreaterThanOrEqual(frame.midX - 22, screen.minX - 1, suffix)
+            XCTAssertLessThanOrEqual(frame.midX + 22, screen.maxX + 1, suffix)
+            if let previousCenter { XCTAssertGreaterThanOrEqual(frame.midX - previousCenter, 43.5, suffix) }
+            previousCenter = frame.midX
+            // On iOS 18 the keyboard accessory reports the symbol's bounds. The edge taps exercise its touch area.
+            if #available(iOS 26.0, *) {
+                XCTAssertGreaterThanOrEqual(frame.width, 43.5, suffix)
+                XCTAssertGreaterThanOrEqual(frame.height, 43.5, suffix)
+            }
         }
     }
 

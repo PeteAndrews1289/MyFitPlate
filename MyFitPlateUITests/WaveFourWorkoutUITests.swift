@@ -150,7 +150,7 @@ final class WaveFourWorkoutUITests: XCTestCase {
         let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "3. Dumbbell Shoulder Press")).firstMatch
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
         record(app, "Workout - exercise jump menu")
-        tapMenuChoice(choice, in: app)
+        choice.tapFromCenter(in: app)
         let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == YES"), object: later)
         XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 5), .completed)
         XCTAssertEqual(active.label, original)
@@ -195,7 +195,7 @@ final class WaveFourWorkoutUITests: XCTestCase {
         options.tap()
         let choice = app.buttons.matching(NSPredicate(format:
             "label == %@ AND NOT (identifier BEGINSWITH %@)", "Do Later", "park_exercise_")).firstMatch
-        tapMenuChoice(choice, in: app)
+        choice.tapFromCenter(in: app)
         let resume = app.buttons["resume_parked_\(rowID)"]
         reveal(resume, app: app)
         XCTAssertTrue(resume.isHittable)
@@ -244,20 +244,6 @@ final class WaveFourWorkoutUITests: XCTestCase {
             XCTFail("Missing valid rest countdown"); return 0
         }
         return Date().timeIntervalSince1970 + Double(minutes * 60 + seconds)
-    }
-
-    // The system menu can expose a visible cell before XCTest supplies its activation point.
-    private func tapMenuChoice(_ choice: XCUIElement, in app: XCUIApplication,
-                               file: StaticString = #filePath, line: UInt = #line) {
-        guard choice.waitForExistence(timeout: 5) else {
-            return XCTFail("The workout menu did not open.", file: file, line: line)
-        }
-        let visible = choice.frame.intersection(app.frame)
-        guard !visible.isNull, !visible.isEmpty else {
-            return XCTFail("The workout menu choice is outside the screen.", file: file, line: line)
-        }
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: visible.midX - app.frame.minX, dy: visible.midY - app.frame.minY)).tap()
     }
 
     private func reveal(_ element: XCUIElement, app: XCUIApplication) {

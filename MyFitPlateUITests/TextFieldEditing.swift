@@ -1,6 +1,26 @@
 import XCTest
 
 extension XCUIElement {
+    /// A native menu or keyboard accessory can expose a visible frame before XCTest resolves its activation point.
+    @MainActor
+    func tapFromCenter(in app: XCUIApplication, offset: CGVector = .zero,
+                       file: StaticString = #filePath, line: UInt = #line) {
+        guard waitForExistence(timeout: 5) else {
+            return XCTFail("The requested control did not appear.", file: file, line: line)
+        }
+        let viewport = app.frame
+        let visible = frame.intersection(viewport)
+        guard !visible.isNull, !visible.isEmpty else {
+            return XCTFail("The requested control is outside the screen.", file: file, line: line)
+        }
+        let point = CGPoint(x: visible.midX + offset.dx, y: visible.midY + offset.dy)
+        guard viewport.contains(point) else {
+            return XCTFail("The requested touch is outside the screen.", file: file, line: line)
+        }
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - viewport.minX, dy: point.y - viewport.minY)).tap()
+    }
+
     /// Erase from the end, even when tapping a centered field put the caret in the middle.
     @MainActor
     func eraseFocusedContents(in app: XCUIApplication) {
