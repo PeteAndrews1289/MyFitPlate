@@ -1395,6 +1395,9 @@ struct ContentView: View {
 
     private func resolveAccountSetup(userID: String, profile: [String: Any]?) {
         resolvedProfileUserID = userID
+        if profile != nil {
+            appState.accountProfileDidLoad(userID: userID)
+        }
         let store = accountSetup.store
         let draft = store.loadDraft()
         let action = AccountSetupRules.action(
@@ -1446,9 +1449,12 @@ struct ContentView: View {
                             username: pending?.displayName ?? ""
                         )
                     }
-                    store.clearPendingAccount()
                 }
                 guard currentUserID == userID, appState.isUserLoggedIn else { return }
+                if createsProfile {
+                    store.clearPendingAccount()
+                    appState.accountProfileDidLoad(userID: userID)
+                }
 
                 guard let draft, action != .createProfileThenShowSurvey else {
                     onboardingPrefill = nil

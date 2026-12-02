@@ -20,6 +20,7 @@ public class AppState: ObservableObject {
     
     private var authStateHandle: Any?
     private var activeUserID: String?
+    private var recordedLoginUserID: String?
     private var isApplyingRemoteDarkModePreference = false
 
     public init() {
@@ -32,6 +33,7 @@ public class AppState: ObservableObject {
             Task { @MainActor in
                 guard let self = self else { return }
                 if self.activeUserID != userID {
+                    self.recordedLoginUserID = nil
                     TTSManager.shared.stopSpeaking()
                     AccountReminderCoordinator.shared.activateAccount(userID)
                     self.pendingChatPrompt = nil
@@ -44,7 +46,6 @@ public class AppState: ObservableObject {
                     self.isUserLoggedIn = true
                     self.identifyReleaseHealthUser(userID)
                     self.loadDarkModePreference(userID: userID)
-                    self.recordLastLogin(userID: userID)
                 } else {
                     self.isUserLoggedIn = false
                     self.pendingTrainingFuelTarget = nil
@@ -123,12 +124,17 @@ public class AppState: ObservableObject {
         }
     }
 
-    /// Stamps the user's last-login / last-active time on their profile doc.
-    private func recordLastLogin(userID: String) {
+    /// A login timestamp must never be the first local write to an unknown profile.
+    public func accountProfileDidLoad(userID: String) {
+        guard activeUserID == userID, DIContainer.shared.authService.currentUserID == userID,
+              recordedLoginUserID != userID else { return }
+        recordedLoginUserID = userID
         Task {
+            guard activeUserID == userID, DIContainer.shared.authService.currentUserID == userID else { return }
             do {
                 try await DIContainer.shared.databaseService.recordLastLogin(userID: userID)
             } catch {
+                guard activeUserID == userID, DIContainer.shared.authService.currentUserID == userID else { return }
                 AppLog.app.error("Failed to record last login: \(error.localizedDescription, privacy: .public)")
                 self.recordNonFatal(error, area: .database, operation: "record_last_login")
             }

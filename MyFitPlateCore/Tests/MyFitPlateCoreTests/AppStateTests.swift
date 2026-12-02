@@ -33,7 +33,7 @@ final class AppStateTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 100_000_000)
     }
 
-    func testInitWithAuthenticatedUserLoadsPreferenceAndRecordsLogin() async {
+    func testAuthenticatedUserLoadsPreferenceAndRecordsLoginOnceAfterProfileResolution() async {
         auth.currentUserID = "user-1"
         database.darkModePreference = true
 
@@ -43,10 +43,34 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(state.isUserLoggedIn)
         XCTAssertTrue(state.isDarkModeEnabled)
         XCTAssertEqual(database.loadedDarkModeUserIDs, ["user-1"])
+        XCTAssertTrue(database.recordedLastLoginUserIDs.isEmpty)
+        state.accountProfileDidLoad(userID: "user-2")
+        state.accountProfileDidLoad(userID: "user-1")
+        state.accountProfileDidLoad(userID: "user-1")
+        await waitForAppStateTasks()
         XCTAssertEqual(database.recordedLastLoginUserIDs, ["user-1"])
         XCTAssertEqual(crash.userIDs.last, "")
         XCTAssertNil(analytics.userIDs.last!)
         XCTAssertEqual(crash.customValues["is_logged_in"] as? String, "true")
+    }
+
+    func testLateProfileResolutionCannotRecordLoginForThePreviousAccount() async {
+        auth.currentUserID = "user-1"
+        let state = AppState()
+        await waitForAppStateTasks()
+        auth.sendAuthState("user-2")
+        await waitForAppStateTasks()
+        state.accountProfileDidLoad(userID: "user-1")
+        state.accountProfileDidLoad(userID: "user-2")
+        await waitForAppStateTasks()
+        auth.sendAuthState(nil)
+        await waitForAppStateTasks()
+        state.accountProfileDidLoad(userID: "user-2")
+        auth.sendAuthState("user-2")
+        await waitForAppStateTasks()
+        state.accountProfileDidLoad(userID: "user-2")
+        await waitForAppStateTasks()
+        XCTAssertEqual(database.recordedLastLoginUserIDs, ["user-2", "user-2"])
     }
 
     func testLoadedDarkModePreferenceIsNotWrittenBackAsAUserChange() async {

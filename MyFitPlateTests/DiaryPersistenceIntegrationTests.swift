@@ -1340,6 +1340,28 @@ final class DiaryPersistenceIntegrationTests: XCTestCase {
         XCTAssertEqual(final.waterTracker?.totalOunces, 8)
     }
 
+    func testLoginTimestampOnlyUpdatesAnExistingProfile() async throws {
+        let client = makeClient()
+        let uid = try await client.auth.signInAnonymously().user.uid
+        let profile = client.db.collection("users").document(uid)
+        let service = FirestoreDatabaseService(db: client.db)
+        do {
+            try await service.recordLastLogin(userID: uid)
+            XCTFail("Login bookkeeping created a missing account profile.")
+        } catch {
+            XCTAssertEqual((error as NSError).code, FirestoreErrorCode.notFound.rawValue)
+        }
+        let missing = try await profile.getDocument(source: .server)
+        XCTAssertFalse(missing.exists)
+
+        try await profile.setData(["isFirstLogin": false, "goals": ["calories": 2345]])
+        try await service.recordLastLogin(userID: uid)
+        let saved = try await profile.getDocument(source: .server).data()
+        XCTAssertEqual(saved?["isFirstLogin"] as? Bool, false)
+        XCTAssertEqual(saved?["goals"] as? [String: Int], ["calories": 2345])
+        XCTAssertNotNil(saved?["lastLoginDate"] as? Timestamp)
+    }
+
     func testUnreadableProfileFailsInsteadOfBecomingMissing() async throws {
         let client = makeClient()
         let uid = try await client.auth.signInAnonymously().user.uid

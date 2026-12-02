@@ -14,31 +14,56 @@ class FirestoreSettingsRepository: SettingsRepositoryProtocol {
 
     func fetchAccountProfile(userID: String, requireServer: Bool, completion: @escaping (Result<[String: Any]?, Error>) -> Void) {
         let reference = db.collection(FirestoreCollection.users).document(userID)
-        func read(from source: FirestoreSource) {
+        func read(from source: FirestoreSource, retryNetworkFailure: Bool) {
             reference.getDocument(source: source) { document, error in
-                if let error { completion(.failure(error)); return }
+                if let error = error as NSError? {
+                    let transient = error.domain == FirestoreErrorDomain &&
+                        [FirestoreErrorCode.unavailable.rawValue, FirestoreErrorCode.deadlineExceeded.rawValue].contains(error.code)
+                    if retryNetworkFailure && transient {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            read(from: source, retryNetworkFailure: false)
+                        }
+                    } else {
+                        completion(.failure(error))
+                    }
+                    return
+                }
                 guard let document else {
                     completion(.failure(URLError(.notConnectedToInternet)))
                     return
                 }
                 let profile = document.data().map(self.normalizedGoalDates(in:))
-                let needsSetup = OnboardingStateRules.requiresSetup(profile: profile)
-                // A cached or locally merged document can lack the returning user's completion
-                // marker. Only a synchronized profile can send someone through setup.
-                if document.metadata.isFromCache || document.metadata.hasPendingWrites {
-                    if source == .default && needsSetup {
-                        read(from: .server)
-                        return
-                    }
-                    if requireServer || needsSetup {
-                        completion(.failure(URLError(.notConnectedToInternet)))
-                        return
-                    }
+                let needsConfirmation = requireServer || OnboardingStateRules.requiresSetup(profile: profile)
+                guard needsConfirmation, document.metadata.isFromCache || document.metadata.hasPendingWrites else {
+                    completion(.success(profile))
+                    return
                 }
-                completion(.success(profile))
+                if source == .default {
+                    read(from: .server, retryNetworkFailure: false)
+                } else if document.metadata.isFromCache {
+                    completion(.failure(URLError(.notConnectedToInternet)))
+                } else {
+                    // Even a server snapshot includes pending local writes. A transaction reads
+                    // the committed profile so an incomplete local copy cannot reopen setup.
+                    self.db.runTransaction({ transaction, errorPointer -> Any? in
+                        do {
+                            return try transaction.getDocument(reference)
+                        } catch {
+                            errorPointer?.pointee = error as NSError
+                            return nil
+                        }
+                    }, completion: { result, error in
+                        if let error { completion(.failure(error)); return }
+                        guard let confirmed = result as? DocumentSnapshot else {
+                            completion(.failure(URLError(.cannotParseResponse)))
+                            return
+                        }
+                        completion(.success(confirmed.data().map(self.normalizedGoalDates(in:))))
+                    })
+                }
             }
         }
-        read(from: requireServer ? .server : .default)
+        read(from: requireServer ? .server : .default, retryNetworkFailure: requireServer)
     }
 
     func fetchUserGoals(userID: String, completion: @escaping ([String: Any]?) -> Void) {

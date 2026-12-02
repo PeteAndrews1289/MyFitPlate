@@ -5,12 +5,16 @@ import FirebaseFirestore
 final class FirestoreDatabaseService: DatabaseServiceProtocol, @unchecked Sendable {
     private let db: Firestore
     
-    init() {
+    convenience init() {
         let db = Firestore.firestore()
         let settings = db.settings
         // Firebase 10+ uses PersistentCacheSettings
         settings.cacheSettings = PersistentCacheSettings(sizeBytes: 100 * 1024 * 1024 as NSNumber) // 100MB
         db.settings = settings
+        self.init(db: db)
+    }
+
+    init(db: Firestore) {
         self.db = db
     }
 
@@ -27,7 +31,7 @@ final class FirestoreDatabaseService: DatabaseServiceProtocol, @unchecked Sendab
     }
     
     func recordLastLogin(userID: String) async throws {
-        try await db.collection(FirestoreCollection.users).document(userID).setData(["lastLoginDate": Timestamp(date: Date())], merge: true)
+        try await db.collection(FirestoreCollection.users).document(userID).updateData(["lastLoginDate": Timestamp(date: Date())])
     }
 
     func deleteUserAllData(userID: String) async throws {
