@@ -355,6 +355,8 @@ final class WaveFourDailyTasksUITests: XCTestCase {
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'set_complete_' ")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         let firstID = first.identifier
+        let setID = firstID.replacingOccurrences(of: "set_complete_", with: "")
+        XCTAssertTrue(app.buttons["set_use_last_" + setID].waitForExistence(timeout: 10))
         let weight = app.textFields["set_weight_1"].firstMatch.value as? String
         let reps = app.textFields["set_reps_1"].firstMatch.value as? String
         let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'exercise_options_' ")).firstMatch
@@ -364,7 +366,11 @@ final class WaveFourDailyTasksUITests: XCTestCase {
         XCTAssertTrue(information.wait(for: \.isHittable, toEqual: true, timeout: 5))
         information.tap()
         let section = app.segmentedControls["exercise_information_section"]
-        XCTAssertTrue(section.waitForExistence(timeout: 8))
+        if !section.waitForExistence(timeout: 3), information.exists, information.isHittable {
+            // XCTest can leave the system menu on screen after reporting a tap.
+            information.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(section.waitForExistence(timeout: 8), app.debugDescription)
         section.buttons["Technique"].tap()
         let cue = any(app, "exercise_technique_cue")
         XCTAssertTrue(cue.waitForExistence(timeout: 8))

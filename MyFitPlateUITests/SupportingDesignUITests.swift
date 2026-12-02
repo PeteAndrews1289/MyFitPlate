@@ -69,7 +69,12 @@ final class SupportingDesignUITests: XCTestCase {
         let control = nativeSwitch.exists ? nativeSwitch : tracking
         XCTAssertEqual(control.value as? String, "1")
         control.tap()
-        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: control)
+        let isOff = NSPredicate(format: "value == '0'")
+        let initialTap = XCTNSPredicateExpectation(predicate: isOff, object: control)
+        if XCTWaiter.wait(for: [initialTap], timeout: 3) != .completed, control.value as? String == "1" {
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        let disabled = XCTNSPredicateExpectation(predicate: isOff, object: control)
         XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed, control.debugDescription)
         let target = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "/ 2,000 mL", "/ 2000 mL"), object: progress)
