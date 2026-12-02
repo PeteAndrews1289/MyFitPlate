@@ -280,9 +280,16 @@ final class WaveFourWorkoutUITests: XCTestCase {
     private func replace(_ field: XCUIElement, with value: String, app: XCUIApplication) {
         reveal(field, app: app); field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
-        // Keep replacement keystrokes on the existing responder. Addressing
-        // the field again can move the caret and discard the selection.
-        app.typeKey("a", modifierFlags: .command)
+        field.eraseFocusedContents(in: app)
+        // An empty set field can expose its "0" prompt as its value.
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let displayed = field.value as? String ?? ""
+            return displayed.isEmpty || displayed == field.placeholderValue || displayed == "0"
+        }, object: nil)
+        guard XCTWaiter.wait(for: [cleared], timeout: 8) == .completed else {
+            XCTFail("Expected an empty set field before typing. Current value is \(String(describing: field.value)).")
+            return
+        }
         app.typeText(value)
         waitValue(field, value)
     }

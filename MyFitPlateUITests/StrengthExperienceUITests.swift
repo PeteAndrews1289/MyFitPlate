@@ -508,8 +508,7 @@ final class StrengthExperienceUITests: XCTestCase {
         field.tap()
         let previous = field.value as? String ?? ""
         if !hasValue("", field: field) {
-            for _ in previous { app.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: []) }
-            app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
+            field.eraseFocusedContents(in: app)
             let cleared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 self.hasValue("", field: field)
             }, object: nil)

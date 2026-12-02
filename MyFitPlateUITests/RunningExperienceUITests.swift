@@ -293,14 +293,15 @@ final class RunningExperienceUITests: XCTestCase {
         let name = "UI intervals " + String(UUID().uuidString.prefix(6))
         open(app.buttons["run_history_workouts"], in: app)
         open(app.buttons["run_create_steps"], in: app)
-        replace(app.textFields["run_workout_name"], with: name, in: app)
+        replaceWorkoutName(with: name, in: app)
         app.buttons["run_workout_save"].tap()
         let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'run_plan_' AND label CONTAINS %@", name)).firstMatch
         reveal(saved, in: app)
         let planID = saved.identifier
         saved.tap()
         open(app.buttons["run_plan_edit"], in: app)
-        replace(app.textFields["run_workout_name"], with: name + " revised", in: app)
+        app.textFields["run_workout_name"].assertTextValue(name, within: app)
+        replaceWorkoutName(with: name + " revised", in: app)
         app.buttons["run_workout_save"].tap()
         let revised = app.buttons[planID]
         reveal(revised, in: app)
@@ -505,6 +506,19 @@ final class RunningExperienceUITests: XCTestCase {
         let done = keyboardDone.exists ? keyboardDone : app.buttons["run_goal_finish_edit"]
         XCTAssertTrue(done.waitForExistence(timeout: 5)); done.tap()
         XCTAssertTrue(app.buttons["run_goal_review"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func replaceWorkoutName(with name: String, in app: XCUIApplication) {
+        let field = app.textFields["run_workout_name"]
+        reveal(field, in: app)
+        field.tap()
+        let clear = app.buttons["run_workout_name_clear"]
+        XCTAssertTrue(clear.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        clear.tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+        app.typeText(name)
+        field.assertTextValue(name, within: app)
     }
 
     @MainActor

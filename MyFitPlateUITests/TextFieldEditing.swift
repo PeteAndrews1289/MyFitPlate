@@ -1,6 +1,14 @@
 import XCTest
 
 extension XCUIElement {
+    /// Erase from the end, even when tapping a centered field put the caret in the middle.
+    @MainActor
+    func eraseFocusedContents(in app: XCUIApplication) {
+        guard let displayed = value as? String, !displayed.isEmpty else { return }
+        for _ in displayed { app.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: []) }
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: displayed.count))
+    }
+
     /// Replaces the whole field using its Clear control or the iPhone editing menu.
     @MainActor
     func replaceContents(with text: String, in app: XCUIApplication, using clearButton: XCUIElement? = nil,
