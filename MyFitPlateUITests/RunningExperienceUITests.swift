@@ -289,12 +289,22 @@ final class RunningExperienceUITests: XCTestCase {
 
     @MainActor
     func testCustomWorkoutEditingRetainsTheSavedPlanIdentity() {
-        let app = launch()
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-screenshot-mode", "-screenshot-screen", "train",
+                               "-ui-testing-reset-run-draft", "-ui-testing-reset-run-builder"]
+        app.launch()
+        let running = app.buttons["running_history_button"]
+        XCTAssertTrue(running.waitForExistence(timeout: 12))
+        for _ in 0..<5 where !running.isHittable { app.swipeUp() }
+        running.tap()
+        let workouts = app.buttons["run_history_workouts"]
+        XCTAssertTrue(workouts.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        workouts.tap()
+        XCTAssertTrue(app.buttons["run_open"].waitForExistence(timeout: 8))
         let name = "UI intervals " + String(UUID().uuidString.prefix(6))
-        open(app.buttons["run_history_workouts"], in: app)
         open(app.buttons["run_create_steps"], in: app)
         replaceWorkoutName(with: name, in: app)
-        app.buttons["run_workout_save"].tap()
+        saveEditedWorkout(in: app)
         let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'run_plan_' AND label CONTAINS %@", name)).firstMatch
         reveal(saved, in: app)
         let planID = saved.identifier
@@ -302,7 +312,7 @@ final class RunningExperienceUITests: XCTestCase {
         open(app.buttons["run_plan_edit"], in: app)
         app.textFields["run_workout_name"].assertTextValue(name, within: app)
         replaceWorkoutName(with: name + " revised", in: app)
-        app.buttons["run_workout_save"].tap()
+        saveEditedWorkout(in: app)
         let revised = app.buttons[planID]
         reveal(revised, in: app)
         XCTAssertTrue(revised.label.contains(name + " revised"), revised.label)
@@ -312,8 +322,11 @@ final class RunningExperienceUITests: XCTestCase {
         // The native context menu and SwiftUI's backing menu both expose Delete.
         // Select the visible menu cell rather than its duplicate backing element.
         app.collectionViews.buttons["Delete"].firstMatch.tap()
-        app.buttons["Delete workout"].tap()
-        XCTAssertTrue(revised.waitForNonExistence(timeout: 5))
+        let confirmation = app.buttons["Delete workout"]
+        XCTAssertTrue(confirmation.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        confirmation.tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(revised.waitForNonExistence(timeout: 8))
     }
 
     @MainActor
@@ -506,6 +519,14 @@ final class RunningExperienceUITests: XCTestCase {
         let done = keyboardDone.exists ? keyboardDone : app.buttons["run_goal_finish_edit"]
         XCTAssertTrue(done.waitForExistence(timeout: 5)); done.tap()
         XCTAssertTrue(app.buttons["run_goal_review"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func saveEditedWorkout(in app: XCUIApplication) {
+        let save = app.buttons["run_workout_save"]
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
     }
 
     @MainActor

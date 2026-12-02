@@ -66,22 +66,20 @@ final class DiaryPersistenceIntegrationTests: XCTestCase {
         let client = makeClient(), date = Calendar.current.startOfDay(for: Date())
         let uid = try await client.auth.signInAnonymously().user.uid
         let day = try XCTUnwrap(DiaryDayContext(userID: uid, date: date))
-        let reference = client.db.collection("users").document(uid).collection("dailyLogs").document(day.dayKey)
-        // Establish the authenticated server baseline before timing the outbox write.
-        // The emulator's first Firestore connection can still be starting after Auth is ready.
-        let deadline = ContinuousClock.now + .seconds(45)
-        while true {
-            do {
-                let before = try await reference.getDocument(source: .server)
-                XCTAssertFalse(before.exists, "The synthetic account should start with an empty diary day.")
-                break
-            } catch {
-                let failure = error as NSError
-                guard failure.domain == FirestoreErrorDomain, ContinuousClock.now < deadline,
-                      [FirestoreErrorCode.unavailable.rawValue, FirestoreErrorCode.deadlineExceeded.rawValue].contains(failure.code) else { throw error }
-                try await Task.sleep(for: .milliseconds(500))
-            }
+        let user = client.db.collection("users").document(uid)
+        let reference = user.collection("dailyLogs").document(day.dayKey)
+        // An acknowledged profile write opens the emulator connection without seeding the diary day.
+        let connected = expectation(description: "Firestore acknowledged the synthetic account")
+        user.setData(["isFirstLogin": false]) { error in
+            XCTAssertNil(error, "The synthetic profile must reach the emulator.")
+            connected.fulfill()
         }
+        guard await XCTWaiter.fulfillment(of: [connected], timeout: 90) == .completed else {
+            XCTFail("Firestore did not acknowledge the synthetic profile.")
+            return
+        }
+        let before = try await reference.getDocument(source: .server)
+        XCTAssertFalse(before.exists, "The synthetic account should start with an empty diary day.")
         let original = FoodItem(id: "skipped-portion", name: "Rice", calories: 600, protein: 20, carbs: 100, fats: 10, servingWeight: 300)
         let question = try XCTUnwrap(UsefulMealQuestionRules.choose(items: [original], evidence: [
             .init(itemID: original.id, lowGrams: 150, highGrams: 450)
