@@ -298,6 +298,11 @@ struct EmptyDailyLogView: View {
 }
 
 struct NutritionDayReviewList: View {
+    private struct BatchPresentation: Identifiable {
+        let id = UUID()
+        let review: NutritionDayBatchReview
+    }
+
     @EnvironmentObject private var dailyLogService: DailyLogService
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -310,8 +315,7 @@ struct NutritionDayReviewList: View {
     @State private var dayCount = 21
     @State private var loadID = UUID()
     @State private var selectedDates: Set<String> = []
-    @State private var batchReview: NutritionDayBatchReview?
-    @State private var showingBatchReview = false
+    @State private var batchReview: BatchPresentation?
     @State private var pendingBatch: NutritionDayBatchReview?
     @State private var batchReadError = false
 
@@ -346,7 +350,7 @@ struct NutritionDayReviewList: View {
                 if let pendingBatch {
                     Section {
                         Button("Continue unfinished review · \(pendingBatch.unresolvedCount) dates") {
-                            batchReview = pendingBatch; showingBatchReview = true
+                            batchReview = BatchPresentation(review: pendingBatch)
                         }.accessibilityIdentifier("review_days_resume")
                         Text("Saved dates are kept. Finish this review before selecting another group.").font(.caption)
                     }
@@ -356,9 +360,9 @@ struct NutritionDayReviewList: View {
                         Button("Review \(selectedDates.count) selected days") {
                             guard let ownerID else { return }
                             do {
-                                batchReview = try .init(ownerID: ownerID, status: .complete,
+                                let review = try NutritionDayBatchReview(ownerID: ownerID, status: .complete,
                                     logs: logs.filter { selectedDates.contains(NutritionDayReviewRules.key($0) ?? "") })
-                                showingBatchReview = true
+                                batchReview = BatchPresentation(review: review)
                             } catch { message = error.localizedDescription }
                         }.disabled(pendingBatch != nil || batchReadError).accessibilityIdentifier("review_days_selected")
                         Button("Clear selection") { selectedDates = [] }
@@ -419,8 +423,8 @@ struct NutritionDayReviewList: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(!savingDates.isEmpty) } }
             .task(id: windowKey) { await load() }
-            .sheet(isPresented: $showingBatchReview, onDismiss: { Task { await load() } }) {
-                if let batchReview { NutritionBatchReviewView(initial: batchReview) }
+            .sheet(item: $batchReview, onDismiss: { Task { await load() } }) { presentation in
+                NutritionBatchReviewView(initial: presentation.review)
             }
         }
         .opacity(currentOwner ? 1 : 0).allowsHitTesting(currentOwner).accessibilityHidden(!currentOwner)

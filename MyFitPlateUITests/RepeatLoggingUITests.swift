@@ -38,7 +38,12 @@ final class RepeatLoggingUITests: XCTestCase {
         openReview(reset: false, failure: false)
         let resume = app.buttons["review_days_resume"]
         reveal(resume, in: app); resume.tap()
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        guard app.navigationBars["Review selected days"].waitForExistence(timeout: 10),
+              confirmation.waitForExistence(timeout: 10) else {
+            return XCTFail("Resuming the saved batch must reopen its dates and confirmation control.")
+        }
+        XCTAssertEqual(app.staticTexts["review_batch_progress"].label, "0 of 2 dates saved")
+        XCTAssertFalse(save.isEnabled, "The restored dates require a fresh confirmation before retrying.")
         confirm(confirmation, in: app)
         reveal(save, in: app); XCTAssertTrue(save.isEnabled); save.tap()
         let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "2 of 2 dates saved"), object: app.staticTexts["review_batch_progress"])
