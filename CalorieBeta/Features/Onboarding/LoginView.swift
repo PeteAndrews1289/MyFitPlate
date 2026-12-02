@@ -124,13 +124,16 @@ struct LoginView: View {
         loadingMessage = "Signing in…"
         isLoading = true
         loginError = ""
+        let accountSetup = AccountSetupCoordinator.shared
+        accountSetup.beginAuthentication()
 
         Task { @MainActor in
             do {
-                _ = try await DIContainer.shared.authService.signIn(
+                let session = try await DIContainer.shared.authService.signIn(
                     email: email.trimmingCharacters(in: .whitespacesAndNewlines),
                     password: password
                 )
+                accountSetup.finishAuthentication(session: session, method: .email, displayName: nil)
                 DIContainer.shared.analyticsManager?.logEvent(
                     ProductAnalytics.Event.signInCompleted.rawValue,
                     parameters: ["method": AccountSignInMethod.email.rawValue]
@@ -138,6 +141,7 @@ struct LoginView: View {
                 isLoading = false
                 dismiss()
             } catch {
+                accountSetup.cancelAuthentication()
                 isLoading = false
                 loginError = error.localizedDescription
             }

@@ -360,8 +360,9 @@ final class InventoryFlowsUITests: XCTestCase {
         raw.tap()
         let review = app.buttons["inventory_cook_review"]
         reveal(review, app: app)
+        XCTAssertTrue(review.wait(for: \.isEnabled, toEqual: true, timeout: 10), app.debugDescription)
         XCTAssertTrue(review.isHittable, app.debugDescription)
-        review.tap()
+        review.press(forDuration: 0.15)
         waitForStockReview(app)
         let amount = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "600")).firstMatch
         reveal(amount, app: app)

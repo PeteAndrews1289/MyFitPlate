@@ -1351,6 +1351,41 @@ final class DiaryPersistenceIntegrationTests: XCTestCase {
         if case .success = result { XCTFail("An unreadable profile must not route to setup") }
     }
 
+    func testReturningAccountRequiresConfirmedSetupAndKeepsCompletedProfileAvailableOffline() async throws {
+        let first = makeClient()
+        let second = makeClient()
+        let email = "returning-\(UUID())@example.test"
+        let password = "local-test-password"
+        let uid = try await first.auth.createUser(withEmail: email, password: password).user.uid
+        _ = try await second.auth.signIn(withEmail: email, password: password)
+        let profile = first.db.collection("users").document(uid)
+        let secondProfile = second.db.collection("users").document(uid)
+        let repository = FirestoreSettingsRepository(db: second.db)
+        func read(requireServer: Bool) async -> Result<[String: Any]?, Error> {
+            await withCheckedContinuation { continuation in
+                repository.fetchAccountProfile(userID: uid, requireServer: requireServer) { continuation.resume(returning: $0) }
+            }
+        }
+
+        try await profile.setData(["isFirstLogin": true])
+        let initial = try await secondProfile.getDocument(source: .server)
+        XCTAssertEqual(initial.data()?["isFirstLogin"] as? Bool, true)
+        try await second.db.disableNetwork()
+        try await profile.updateData(["isFirstLogin": false, "existingGoal": 123])
+        let stale = await read(requireServer: false)
+        if case .success = stale { XCTFail("An offline, unfinished snapshot cannot reopen setup.") }
+
+        try await second.db.enableNetwork()
+        let confirmed = try await read(requireServer: true).get()
+        XCTAssertEqual(confirmed?["isFirstLogin"] as? Bool, false)
+        XCTAssertEqual(confirmed?["existingGoal"] as? Int, 123)
+        try await second.db.disableNetwork()
+        let cached = try await read(requireServer: false).get()
+        XCTAssertEqual(cached?["isFirstLogin"] as? Bool, false)
+        let unavailable = await read(requireServer: true)
+        if case .success = unavailable { XCTFail("A server-only check cannot accept cached credentials or profile state.") }
+    }
+
     func testListenerKeepsOfflineFoodVisibleThroughAcknowledgement() async throws {
         let client = makeClient()
         let uid = try await client.auth.signInAnonymously().user.uid

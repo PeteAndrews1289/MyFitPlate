@@ -149,6 +149,10 @@ public final class AccountSetupCoordinator: ObservableObject {
         method: AccountSignInMethod,
         displayName: String?
     ) {
+        defer { isAuthenticationInFlight = false }
+        // A sign-in can resume a registration whose initial profile write was interrupted.
+        if !session.isNewUser, let pending = store.loadPendingAccount(),
+           pending.userID == session.userID, pending.isNewUser { return }
         store.savePendingAccount(PendingAccountSetup(
             userID: session.userID,
             isNewUser: session.isNewUser,
@@ -156,7 +160,6 @@ public final class AccountSetupCoordinator: ObservableObject {
             email: session.email,
             displayName: displayName
         ))
-        isAuthenticationInFlight = false
     }
 
     public func cancelAuthentication() {

@@ -278,6 +278,25 @@ final class AccountSetupCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.isAuthenticationInFlight)
         XCTAssertNil(coordinator.store.loadPendingAccount())
     }
+
+    func testEmailSignInKeepsAnInterruptedRegistrationOnlyForTheSameAccount() throws {
+        let suiteName = "AccountSetupCoordinatorTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let coordinator = AccountSetupCoordinator(store: OnboardingDraftStore(userDefaults: defaults))
+        let registration = AuthUserSession(userID: "first", email: nil, isNewUser: true)
+        coordinator.finishAuthentication(session: registration, method: .email, displayName: "First")
+        coordinator.beginAuthentication()
+        coordinator.finishAuthentication(session: AuthUserSession(userID: "first", email: nil), method: .email, displayName: nil)
+        XCTAssertFalse(coordinator.isAuthenticationInFlight)
+        XCTAssertTrue(try XCTUnwrap(coordinator.store.loadPendingAccount()).isNewUser)
+
+        coordinator.beginAuthentication()
+        coordinator.finishAuthentication(session: AuthUserSession(userID: "second", email: nil), method: .email, displayName: nil)
+        let returning = try XCTUnwrap(coordinator.store.loadPendingAccount())
+        XCTAssertEqual(returning.userID, "second")
+        XCTAssertFalse(returning.isNewUser)
+    }
 }
 
 final class BoundedOperationTests: XCTestCase {

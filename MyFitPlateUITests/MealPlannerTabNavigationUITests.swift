@@ -61,12 +61,11 @@ final class MealPlannerTabNavigationUITests: XCTestCase {
         let complete = app.buttons["cooking_complete_current_step"]
         revealDesignControl(complete, app: app)
         XCTAssertEqual(complete.label, "Complete & next")
-        let before = current.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(current.staticTexts["Step 1 of 3"].waitForExistence(timeout: 10))
+        XCTAssertTrue(complete.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         complete.tap()
-        let nextStep = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            current.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ") != before
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [nextStep], timeout: 5), .completed)
+        XCTAssertTrue(current.staticTexts["Step 2 of 3"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(current.staticTexts["Cook the rice with water."].exists)
         let previous = app.buttons["cooking_previous_step"]
         revealDesignControl(previous, app: app); previous.tap()
         XCTAssertEqual(complete.label, "Mark incomplete", "Completing and advancing preserves the previous step's saved check.")

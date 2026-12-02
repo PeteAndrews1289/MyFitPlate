@@ -603,6 +603,8 @@ struct ContentView: View {
     @State private var presentedReminderTarget: ReminderTarget?
     @State private var waterEntriesInFlight = Set<UUID>()
     @State private var isLoadingUserState = true
+    @State private var resolvedProfileUserID: String?
+    @State private var profileRequestID: UUID?
     @State private var shouldShowOnboardingSurvey = false
     @State private var shouldShowFeatureTour = false
     @State private var shouldShowFirstSessionChoice = false
@@ -1072,7 +1074,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var standardMainContent: some View {
-        if isLoadingUserState {
+        if isLoadingUserState || (appState.isUserLoggedIn && resolvedProfileUserID != currentUserID) {
             LandingPageView(
                 setupFailureMessage: accountSetupFailureMessage,
                 onRetrySetup: retryAccountSetup
@@ -1326,6 +1328,8 @@ struct ContentView: View {
             checkUserStatusAndFirstLogin()
             drainPendingWatchMealRepeats()
         } else {
+            resolvedProfileUserID = nil
+            profileRequestID = nil
             self.isLoadingUserState = false
             self.accountSetupFailureMessage = nil
             self.onboardingPrefill = nil
@@ -1342,8 +1346,11 @@ struct ContentView: View {
     
     private func checkUserStatusAndFirstLogin() {
         self.isLoadingUserState = true
+        let requestID = UUID()
+        profileRequestID = requestID
         if AppRuntime.isUITesting() {
             DispatchQueue.main.async {
+                self.resolvedProfileUserID = self.currentUserID
                 self.shouldShowOnboardingSurvey = false
                 self.isLoadingUserState = false
                 if self.isScreenshotMode {
@@ -1363,9 +1370,10 @@ struct ContentView: View {
         if accountSetup.isAuthenticationInFlight { return }
         if let userID = currentUserID {
             accountSetupFailureMessage = nil
-            DIContainer.shared.settingsRepository.fetchAccountProfile(userID: userID, requireServer: false) { result in
+            let justAuthenticated = accountSetup.store.loadPendingAccount()?.userID == userID
+            DIContainer.shared.settingsRepository.fetchAccountProfile(userID: userID, requireServer: justAuthenticated) { result in
                 DispatchQueue.main.async {
-                    guard self.currentUserID == userID, self.appState.isUserLoggedIn else { return }
+                    guard self.profileRequestID == requestID, self.currentUserID == userID, self.appState.isUserLoggedIn else { return }
                     switch result {
                     case .success(let profile):
                         self.resolveAccountSetup(userID: userID, profile: profile)
@@ -1377,6 +1385,7 @@ struct ContentView: View {
             }
         } else {
             DispatchQueue.main.async {
+                guard self.profileRequestID == requestID, self.currentUserID == nil else { return }
                 self.appState.isUserLoggedIn = false
                 self.isLoadingUserState = false
                 self.shouldShowOnboardingSurvey = false
@@ -1385,6 +1394,7 @@ struct ContentView: View {
     }
 
     private func resolveAccountSetup(userID: String, profile: [String: Any]?) {
+        resolvedProfileUserID = userID
         let store = accountSetup.store
         let draft = store.loadDraft()
         let action = AccountSetupRules.action(

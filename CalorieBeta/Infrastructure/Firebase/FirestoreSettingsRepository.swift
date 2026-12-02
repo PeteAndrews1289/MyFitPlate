@@ -13,18 +13,32 @@ class FirestoreSettingsRepository: SettingsRepositoryProtocol {
     }
 
     func fetchAccountProfile(userID: String, requireServer: Bool, completion: @escaping (Result<[String: Any]?, Error>) -> Void) {
-        db.collection(FirestoreCollection.users).document(userID)
-            .getDocument(source: requireServer ? .server : .default) { document, error in
-                if let error {
-                    completion(.failure(error))
-                } else if let document, document.exists, let data = document.data() {
-                    completion(.success(self.normalizedGoalDates(in: data)))
-                } else if let document, !document.metadata.isFromCache {
-                    completion(.success(nil))
-                } else {
+        let reference = db.collection(FirestoreCollection.users).document(userID)
+        func read(from source: FirestoreSource) {
+            reference.getDocument(source: source) { document, error in
+                if let error { completion(.failure(error)); return }
+                guard let document else {
                     completion(.failure(URLError(.notConnectedToInternet)))
+                    return
                 }
+                let profile = document.data().map(self.normalizedGoalDates(in:))
+                let needsSetup = OnboardingStateRules.requiresSetup(profile: profile)
+                // A cached or locally merged document can lack the returning user's completion
+                // marker. Only a synchronized profile can send someone through setup.
+                if document.metadata.isFromCache || document.metadata.hasPendingWrites {
+                    if source == .default && needsSetup {
+                        read(from: .server)
+                        return
+                    }
+                    if requireServer || needsSetup {
+                        completion(.failure(URLError(.notConnectedToInternet)))
+                        return
+                    }
+                }
+                completion(.success(profile))
             }
+        }
+        read(from: requireServer ? .server : .default)
     }
 
     func fetchUserGoals(userID: String, completion: @escaping ([String: Any]?) -> Void) {
