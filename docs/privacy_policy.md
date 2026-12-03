@@ -1,12 +1,12 @@
 # MyFitPlate Privacy Policy
 
-**Effective date:** November 24, 2026
+**Effective date:** December 1, 2026
 
 MyFitPlate ("we," "our," or "us") provides nutrition, fitness, training, and wellness tools. This policy explains what information MyFitPlate handles, why it is used, when it is shared, and the choices available to you.
 
 ## 1. Information We Handle
 
-- **Account information:** Email address, username, authentication identifiers, and basic profile settings.
+- **Account information:** We use your email address, username, authentication identifiers, and basic profile settings to provide your account. If you enter a first name during signup or share your name with Sign in with Apple, we save it with your account for use in your profile.
 - **Nutrition and wellness information:** Food and water logs, recipes, pantry items, calorie and nutrient goals, weight history, height, age, sex or gender settings, dietary preferences, fasting entries, and journal content you choose to save.
 - **Training information:** Workout plans, exercises, sets, repetitions, effort ratings, completed sessions, runs, routes, pace, distance, heart-rate-derived summaries, and equipment such as running shoes.
 - **Apple Health information:** With your Apple Health permission, MyFitPlate may read or write the specific HealthKit categories shown in Apple's permission sheet, including workouts, activity, sleep, heart rate, body measurements, nutrition, and hydration. HealthKit information is never used for advertising or sold to data brokers.
@@ -57,7 +57,7 @@ We use authenticated connections, platform security controls, Firebase security 
 
 ## 6. Account and Data Deletion
 
-You can delete your account from **Settings > Delete account**. After password verification, MyFitPlate's server deletes your Firebase user document and subcollections, associated social and community records, usage counters, and Firebase Authentication record before reporting success. The app then clears its local account data and shared widget data.
+You can delete your account in Settings. In version 2.4, open **Help & account** and choose **Delete account** under **Account access**. In version 2.3, choose **Delete account** in Settings. Confirm with Apple if you used Sign in with Apple, or enter your password if you signed up with email and password. After verification, MyFitPlate's server deletes your Firebase user document and subcollections, associated social and community records, usage counters, and Firebase Authentication record before reporting success. The app then clears its local account data and shared widget data.
 
 Information already written to Apple Health is controlled by Apple Health. You can review or delete that information in Apple's Health app. Records that must be retained for security or legal obligations may be kept only for the required period.
 
