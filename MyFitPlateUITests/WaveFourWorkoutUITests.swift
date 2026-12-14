@@ -170,17 +170,27 @@ final class WaveFourWorkoutUITests: XCTestCase {
         XCTAssertEqual(park.count, 1)
         reveal(park.firstMatch, app: app)
         XCTAssertEqual(park.firstMatch.label, "Do Later")
+        let originalParkID = park.firstMatch.identifier
+        let resumeID = "resume_parked_" + originalParkID.dropFirst("park_exercise_".count)
         park.firstMatch.tap()
         let active = app.staticTexts["workout_current_exercise"]
         XCTAssertTrue(active.wait(for: \.label, toEqual: "Dumbbell Row", timeout: 5))
         app.terminate()
         app.launchArguments.removeAll { $0 == "-ui-testing-reset-workout-draft" }
         app.launch()
-        XCTAssertTrue(active.waitForExistence(timeout: 15)); XCTAssertEqual(active.label, "Dumbbell Row")
+        XCTAssertTrue(app.descendants(matching: .any)["workout_resumed"].waitForExistence(timeout: 15))
+        XCTAssertTrue(active.wait(for: \.label, toEqual: "Dumbbell Row", timeout: 5))
+        let parked = app.buttons[resumeID]
+        reveal(parked, app: app)
+        XCTAssertTrue(parked.exists)
         app.buttons["workout_finish"].tap()
         let restore = app.buttons["Return to Dumbbell Bench Press"]
-        XCTAssertTrue(restore.waitForExistence(timeout: 5)); restore.tap()
-        XCTAssertEqual(active.label, "Dumbbell Bench Press")
+        XCTAssertTrue(restore.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(restore.isEnabled)
+        restore.tapFromCenter(in: app)
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(active.wait(for: \.label, toEqual: "Dumbbell Bench Press", timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons[originalParkID].waitForExistence(timeout: 5))
         XCTAssertEqual(set.value as? String, "Completed")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'resume_parked_'")).firstMatch.exists)
     }

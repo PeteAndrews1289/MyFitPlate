@@ -8,6 +8,11 @@ import SwiftUI
 private enum MealPlannerSessionContext {
     struct Position { let date: Date; let showingWeek: Bool }
     static var positions: [String: Position] = [:]
+
+    #if DEBUG
+    // Simulate midnight between planner instances without changing the diary or device clock.
+    static var nextOpeningDay: Date?
+    #endif
 }
 
 private struct PlannedMealReviewRequest: Identifiable {
@@ -1126,6 +1131,15 @@ struct MealPlannerView: View {
     private func onMealPlanAppear() {
         workspaceOwner = DIContainer.shared.authService.currentUserID
         refreshRecoveryTools()
+        #if DEBUG
+        if ScreenshotDemoMode.isEnabled, ProcessInfo.processInfo.arguments.contains("-ui-testing-planner-midnight") {
+            if let nextDay = MealPlannerSessionContext.nextOpeningDay {
+                selectedDate = nextDay
+            } else {
+                MealPlannerSessionContext.nextOpeningDay = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate)
+            }
+        }
+        #endif
         if let owner = workspaceOwner, let position = MealPlannerSessionContext.positions[owner] {
             selectedDate = position.date
             showingWeek = position.showingWeek
@@ -1156,6 +1170,9 @@ struct MealPlannerView: View {
     }
 
     private func receiveMealDestination() {
+        // The first untouched day has no onChange event. Keep it across tab reconstruction
+        // at midnight, after giving an explicit destination priority over the saved position.
+        defer { rememberPosition() }
         guard let request = appState.takeMealPlannerDestination() else { return }
         // Consuming the request is navigation only; no meal or stock write occurs.
         workspaceOwner = request.userID
@@ -1164,7 +1181,6 @@ struct MealPlannerView: View {
         workspace = .plan
         requestedMealDestination = request
         coachingOutcome = request.coachingReview.map { CoachingActionOutcome(review: $0) }
-        rememberPosition()
     }
 
     private func resolveMealDestination(in plan: MealPlanDay?) {

@@ -6,15 +6,29 @@ final class RunRecorderExperienceUITests: XCTestCase {
     @MainActor
     func testDashboardRecoveryKeepsUnavailableSensorsBlankAndTimerPaused() {
         let app = launch()
-        app.buttons["run_display_settings"].tap()
         let layout = app.segmentedControls["run_display_layout"]
+        XCTAssertTrue(layout.waitForNonExistence(timeout: 5))
+        let settings = app.buttons["run_display_settings"]
+        XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        settings.tap()
         XCTAssertTrue(layout.waitForExistence(timeout: 5))
-        layout.buttons["Dashboard"].tap()
+        let dashboard = layout.buttons["Dashboard"]
+        XCTAssertTrue(dashboard.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        dashboard.tapFromCenter(in: app)
+        XCTAssertTrue(dashboard.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.staticTexts["Time, distance and both paces share equal space."].waitForExistence(timeout: 5))
         app.buttons["app_sheet_close_button"].tap()
-        app.buttons["run_recorder_start"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["run_metric_dashboard"].waitForExistence(timeout: 5))
+        XCTAssertTrue(layout.waitForNonExistence(timeout: 5))
+        let start = app.buttons["run_recorder_start"]
+        XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(start.isEnabled)
+        start.tap()
+        let pause = app.buttons["run_pause_resume"]
+        XCTAssertTrue(pause.wait(for: \.label, toEqual: "Pause", timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["run_metric_dashboard"].waitForExistence(timeout: 5), app.debugDescription)
         for id in ["run_elapsed", "run_distance", "run_live_pace", "run_average_pace"] { XCTAssertTrue(app.staticTexts[id].exists, id) }
-        app.buttons["run_pause_resume"].tap()
+        pause.tap()
+        XCTAssertTrue(pause.wait(for: \.label, toEqual: "Resume", timeout: 5))
         let time = app.staticTexts["run_elapsed"].label
         let sensors = app.buttons["Sensors"]
         revealAboveRunControls(sensors, app: app)
@@ -25,8 +39,7 @@ final class RunRecorderExperienceUITests: XCTestCase {
         app.terminate()
         app.launchArguments.removeAll { $0 == "-ui-testing-reset-run-draft" }
         app.launch()
-        XCTAssertTrue(app.buttons["run_pause_resume"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["run_pause_resume"].label.contains("Resume"))
+        XCTAssertTrue(pause.wait(for: \.label, toEqual: "Resume", timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["run_metric_dashboard"].exists)
         XCTAssertEqual(app.staticTexts["run_elapsed"].label, time)
         attach(app, "Run recorder - dashboard restores without stale sensor readings")

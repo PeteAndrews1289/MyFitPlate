@@ -8,7 +8,7 @@ final class InventoryFlowsUITests: XCTestCase {
 
     @MainActor
     func testLegacyQuantityConfirmationCookConsumeAndStockUndo() {
-        let app = launch()
+        let app = launch(flags: ["-ui-testing-planner-midnight"])
         openPantry(app)
         let legacyOptions = app.buttons["Options for Legacy pantry amount"]
         reveal(legacyOptions, app: app); legacyOptions.tap()
@@ -30,18 +30,26 @@ final class InventoryFlowsUITests: XCTestCase {
         reveal(remaining, app: app)
         XCTAssertTrue(remaining.label.contains("4 original portions"))
         select("Plan", app: app)
+        let mode = app.buttons["planner_view_mode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        let originalDay = mode.value as? String
+        XCTAssertFalse(originalDay?.isEmpty ?? true)
         let use = app.buttons["planner_use_stock_wave2-cooking-dinner"]
         reveal(use, app: app); use.tap()
         let alsoLog = app.switches["inventory_consume_also_log"]
         XCTAssertTrue(alsoLog.waitForExistence(timeout: 5))
         app.buttons["inventory_consume_review"].tap()
         XCTAssertTrue(any(app, "inventory_review_list").waitForExistence(timeout: 5))
-        XCTAssertTrue(text(app, "inventory_review_list").contains("Food diary"))
+        assertStockReviewHeader("Food diary", app: app)
         saveReview(app)
         let recorded = any(app, "planner_stock_used_wave2-cooking-dinner")
         reveal(recorded, app: app)
         XCTAssertTrue(recorded.exists, "The same planned occurrence no longer offers another stock deduction")
         app.buttons["tab_home"].tap()
+        let calendar = app.buttons["home_diary_calendar"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 10))
+        let originalDiaryDate = calendar.label
+        XCTAssertFalse(originalDiaryDate.isEmpty)
         let foods = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH 'diary_food_' AND NOT identifier BEGINSWITH 'diary_food_options_' AND label CONTAINS %@",
             "Four-portion rice batch"))
@@ -57,14 +65,19 @@ final class InventoryFlowsUITests: XCTestCase {
         let undo = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "inventory_undo_")).firstMatch
         reveal(undo, app: app); undo.tap()
         XCTAssertTrue(any(app, "inventory_review_list").waitForExistence(timeout: 5))
-        XCTAssertTrue(text(app, "inventory_review_list").contains("Remove linked food entry"))
+        assertStockReviewHeader("Remove linked food entry", app: app)
         saveReview(app)
         app.navigationBars["Stock history"].buttons["Done"].tap()
         closePantry(app)
         select("Plan", app: app)
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        XCTAssertEqual(mode.value as? String, originalDay, "Undo must return to the original planned day across midnight")
         reveal(use, app: app)
         XCTAssertTrue(use.isEnabled, "Undo restores this allocation's stock-use availability without resetting the plan")
         app.buttons["tab_home"].tap()
+        XCTAssertTrue(calendar.wait(for: \.label, toEqual: originalDiaryDate, timeout: 10))
+        XCTAssertTrue(app.buttons["diary_food_today-parfait"].waitForExistence(timeout: 10),
+                      "Wait for the original diary and require unrelated food to survive Undo.")
         XCTAssertTrue(foods.firstMatch.waitForNonExistence(timeout: 10), "Checked stock Undo removes its matching diary food.\n\(app.debugDescription)")
         attach(app, "Inventory - confirmed legacy quantity, cooked batch, consumed planned portion, and checked Undo")
     }
@@ -188,7 +201,7 @@ final class InventoryFlowsUITests: XCTestCase {
         let app = launch(flags: flags)
         select("Cook", app: app)
         openCookingReview(app)
-        let save = rejectStockSave(app)
+        _ = rejectStockSave(app)
         app.navigationBars["Review stock"].buttons["Close"].tap()
         app.navigationBars["Record cooking"].buttons["Cancel"].tap()
         app.terminate(); _ = launch(flags: flags, reset: false, app: app)
@@ -196,19 +209,33 @@ final class InventoryFlowsUITests: XCTestCase {
         let resume = app.buttons["inventory_cook_resume"]
         reveal(resume, app: app); resume.tap()
         waitForStockReview(app)
+        let status = any(app, "inventory_review_status")
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Exact submitted review kept for recovery", timeout: 5))
         let check = app.buttons["inventory_check_status"]
         reveal(check, app: app); XCTAssertGreaterThanOrEqual(check.frame.height, 44); check.tap()
         let pending = any(app, "inventory_review_error")
         let pendingExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "No saved receipt yet"), object: pending)
         XCTAssertEqual(XCTWaiter.wait(for: [pendingExpectation], timeout: 10), .completed)
         let cancel = app.buttons["inventory_cancel_pending"]
-        reveal(cancel, app: app); XCTAssertGreaterThanOrEqual(cancel.frame.height, 44); cancel.tap()
-        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Done"), object: save)
-        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 10), .completed)
-        save.tap()
+        reveal(cancel, app: app)
+        XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
+        XCTAssertTrue(cancel.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(cancel.isHittable)
+        cancel.press(forDuration: 0.15)
+        // Both a successful save and a cancellation say Done. Verify the actual receipt first.
+        let done = app.buttons["inventory_review_confirm"]
+        XCTAssertTrue(done.wait(for: \.label, toEqual: "Done", timeout: 10), app.debugDescription)
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Cancelled before saving", timeout: 5), app.debugDescription)
+        XCTAssertTrue(done.isEnabled && done.isHittable)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
         let record = app.buttons["inventory_record_cooked_wave2-cooking-batch"]
         reveal(record, app: app)
-        XCTAssertTrue(record.exists, "A cancelled cooking save creates neither cooked stock nor a raw deduction")
+        XCTAssertTrue(record.exists && record.isEnabled, "Cancelled cooking must remain available")
+        openPantry(app)
+        XCTAssertTrue(any(app, "pantry_summary").wait(for: \.label, toEqual: "2 stock lots · 2 categories", timeout: 10))
+        XCTAssertFalse(app.buttons["Options for Four-portion rice batch"].exists)
+        assertPantryQuantity(named: "dry rice", quantity: 1_000.formatted(), app: app)
         attach(app, "Inventory - frozen failed review resumed and cancelled with server fence")
     }
 
@@ -313,7 +340,7 @@ final class InventoryFlowsUITests: XCTestCase {
         let review = app.buttons["inventory_consume_review"]
         reveal(review, app: app); review.tap()
         XCTAssertTrue(any(app, "inventory_review_list").waitForExistence(timeout: 5))
-        XCTAssertTrue(text(app, "inventory_review_list").contains("Food diary"))
+        assertStockReviewHeader("Food diary", app: app)
         saveReview(app)
     }
     @MainActor private func assertPantryQuantity(named name: String, quantity: String, app: XCUIApplication) {
@@ -408,6 +435,14 @@ final class InventoryFlowsUITests: XCTestCase {
     }
     @MainActor private func any(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
+    }
+    @MainActor private func assertStockReviewHeader(_ title: String, app: XCUIApplication) {
+        let list = any(app, "inventory_review_list")
+        // The grouped list can expose its section header in all caps on iOS 18.
+        // Check the entire label in this review, never a substring of the row copy.
+        let match = NSPredicate(format: "label == %@ OR label == %@", title, title.uppercased())
+        let header = list.descendants(matching: .any).matching(match).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 5), list.debugDescription)
     }
     @MainActor private func text(_ app: XCUIApplication, _ id: String) -> String {
         let element = any(app, id)
