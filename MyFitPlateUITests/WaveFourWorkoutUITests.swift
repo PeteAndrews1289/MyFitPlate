@@ -12,7 +12,10 @@ final class WaveFourWorkoutUITests: XCTestCase {
         let firstRow = row(firstID, app: app)
         let weight = firstRow.textFields["set_weight_1"].firstMatch.value as? String
         let reps = firstRow.textFields["set_reps_1"].firstMatch.value as? String
-        reveal(first, app: app); first.tap()
+        reveal(first, app: app)
+        XCTAssertEqual(first.label, "Complete Set 1")
+        XCTAssertEqual(first.value as? String, "Not completed")
+        first.pressOnceFromCenter(in: app)
         waitValue(first, "Completed")
         let rest = any(app, "workout_rest_timer")
         XCTAssertTrue(rest.waitForExistence(timeout: 5))
@@ -21,7 +24,12 @@ final class WaveFourWorkoutUITests: XCTestCase {
 
         let next = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'set_complete_' AND value == 'Not completed'")).firstMatch
         let nextID = next.identifier
-        reveal(next, app: app); next.tap()
+        let second = app.buttons[nextID]
+        reveal(second, app: app)
+        XCTAssertTrue(rest.exists)
+        XCTAssertEqual(second.label, "Complete Set 2")
+        XCTAssertEqual(second.value as? String, "Not completed")
+        second.pressOnceFromCenter(in: app)
         waitValue(app.buttons[nextID], "Completed")
         XCTAssertTrue(rest.exists)
         let nextDeadline = deadline(rest)

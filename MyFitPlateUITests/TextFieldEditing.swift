@@ -21,6 +21,25 @@ extension XCUIElement {
             .withOffset(CGVector(dx: point.x - viewport.minX, dy: point.y - viewport.minY)).tap()
     }
 
+    /// Send one short contact to a settled control. Never repeat a state-changing touch.
+    @MainActor
+    func pressOnceFromCenter(in app: XCUIApplication, offset: CGVector = .zero,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        guard waitForExistence(timeout: 5), wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            return XCTFail("The control did not become hittable.", file: file, line: line)
+        }
+        let bounds = frame
+        let viewport = app.frame
+        let point = CGPoint(x: bounds.midX + offset.dx, y: bounds.midY + offset.dy)
+        guard !bounds.isEmpty, viewport.contains(bounds), viewport.contains(point),
+              isEnabled, isHittable, frame == bounds else {
+            return XCTFail("Expected a stationary, enabled control on screen at \(point).", file: file, line: line)
+        }
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - viewport.minX, dy: point.y - viewport.minY))
+            .press(forDuration: 0.1)
+    }
+
     /// Erase from the end, even when tapping a centered field put the caret in the middle.
     @MainActor
     func eraseFocusedContents(in app: XCUIApplication) {

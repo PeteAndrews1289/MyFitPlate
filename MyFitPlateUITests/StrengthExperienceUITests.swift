@@ -124,7 +124,8 @@ final class StrengthExperienceUITests: XCTestCase {
         let lighter = load.buttons["Lighter load"]
         reveal(lighter, in: app, preferEarlier: true)
         XCTAssertTrue(load.buttons["Suggested load"].isSelected)
-        lighter.tap()
+        XCTAssertFalse(lighter.isSelected)
+        lighter.pressOnceFromCenter(in: app)
         XCTAssertTrue(lighter.wait(for: \.isSelected, toEqual: true, timeout: 8))
         let reset = app.buttons["progression_reset_edits"]
         XCTAssertTrue(reset.isEnabled)

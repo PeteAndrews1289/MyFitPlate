@@ -172,7 +172,9 @@ final class WaveOneStrengthLoggingUITests: XCTestCase {
         let initialReps = try XCTUnwrap(Int(reps.value as? String ?? ""))
         app.buttons["workout_input_decrease"].tapFromCenter(in: app, offset: CGVector(dx: 0, dy: 20))
         reps.assertTextValue(String(initialReps - 1), within: row)
-        app.buttons["workout_input_increase"].tapFromCenter(in: app, offset: CGVector(dx: 0, dy: -20))
+        let increase = app.buttons["workout_input_increase"]
+        XCTAssertEqual(increase.label, "Increase reps")
+        increase.pressOnceFromCenter(in: app, offset: CGVector(dx: 0, dy: -20))
         reps.assertTextValue(String(initialReps), within: row)
         XCTAssertTrue(logSet.isHittable)
         XCTAssertTrue(done.isHittable)
