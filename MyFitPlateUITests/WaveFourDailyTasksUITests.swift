@@ -351,6 +351,77 @@ final class WaveFourDailyTasksUITests: XCTestCase {
     }
 
     func testTechniqueStepsOpenOfflineAndReturnWithoutChangingTheSet() throws {
+        try exerciseTechnique(contact: nil)
+    }
+
+    func testTechniqueReadyTap() throws {
+        try exerciseTechnique(contact: .readyTap)
+    }
+
+    func testTechniqueReadyPress100ms() throws {
+        try exerciseTechnique(contact: .readyPress100ms)
+    }
+
+    private enum TechniqueContact: String {
+        case readyTap, readyPress100ms
+    }
+
+    // Preserve the cue deadline. Capture a miss immediately or a success after the cue check.
+    // No screenshots or additional queries between the last frame check and contact.
+    private func measureTechnique(_ contact: TechniqueContact, button: XCUIElement,
+                                  section: XCUIElement, app: XCUIApplication) throws {
+        let history = section.buttons["History"]
+        guard button.waitForExistence(timeout: 5),
+              button.wait(for: \.isHittable, toEqual: true, timeout: 5),
+              history.isSelected, !button.isSelected else {
+            return XCTFail("No contact. Expected History selected and Technique available. " + app.debugDescription)
+        }
+        let bounds = button.frame
+        let viewport = app.frame
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        let coordinate = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - viewport.minX, dy: point.y - viewport.minY))
+        guard !bounds.isEmpty, viewport.contains(bounds), viewport.contains(point),
+              button.isEnabled, button.isHittable, button.frame == bounds else {
+            return XCTFail("No contact. Technique failed the enabled, hittable and frame checks. " + app.debugDescription)
+        }
+
+        let clock = ProcessInfo.processInfo
+        let start = clock.systemUptime
+        switch contact {
+        case .readyTap: coordinate.tap()
+        case .readyPress100ms: coordinate.press(forDuration: 0.1)
+        }
+        let returned = clock.systemUptime
+        let selected = button.wait(for: \.isSelected, toEqual: true, timeout: 5)
+        let finished = clock.systemUptime
+        let cueReady = selected && any(app, "exercise_technique_cue").waitForExistence(timeout: 8)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Technique-\(contact.rawValue)-after-\(selected ? "cue" : "selection")-wait"
+        image.lifetime = .keepAlways
+        add(image)
+        let laterFrame = button.exists ? button.frame : .zero
+        let observed: [String: Any] = [
+            "contact": contact.rawValue, "target": "exercise_information_section/Technique",
+            "before": [bounds.minX, bounds.minY, bounds.width, bounds.height],
+            "after": [laterFrame.minX, laterFrame.minY, laterFrame.width, laterFrame.height],
+            "cueWaitRun": selected, "cueWithinWait": cueReady,
+            "point": [point.x, point.y], "contactCallSeconds": returned - start,
+            "waitSeconds": finished - returned, "selectedWithinWait": selected,
+            "historySelectedAfter": history.exists && history.isSelected,
+            "techniqueSelectedAfter": button.exists && button.isSelected,
+            "cueVisibleInTreeAfter": any(app, "exercise_technique_cue").exists
+        ]
+        let data = try JSONSerialization.data(withJSONObject: observed, options: .sortedKeys)
+        let record = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        record.name = "Technique-\(contact.rawValue)-observation"
+        record.lifetime = .keepAlways
+        add(record)
+        XCTAssertTrue(selected, app.debugDescription)
+        XCTAssertTrue(cueReady)
+    }
+
+    private func exerciseTechnique(contact: TechniqueContact?) throws {
         let app = launch("workout-player", reset: true)
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'set_complete_' ")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 15))
@@ -366,10 +437,14 @@ final class WaveFourDailyTasksUITests: XCTestCase {
         let section = app.segmentedControls["exercise_information_section"]
         XCTAssertTrue(section.waitForExistence(timeout: 8), app.debugDescription)
         let technique = section.buttons["Technique"]
-        technique.tapFromCenter(in: app)
-        XCTAssertTrue(technique.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
-        let cue = any(app, "exercise_technique_cue")
-        XCTAssertTrue(cue.waitForExistence(timeout: 8))
+        if let contact {
+            try measureTechnique(contact, button: technique, section: section, app: app)
+        } else {
+            technique.tapFromCenter(in: app)
+            XCTAssertTrue(technique.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
+            let cue = any(app, "exercise_technique_cue")
+            XCTAssertTrue(cue.waitForExistence(timeout: 8))
+        }
         let firstViewport = XCTAttachment(screenshot: app.screenshot())
         firstViewport.name = "Technique - quick cue and setup"
         firstViewport.lifetime = .keepAlways; add(firstViewport)

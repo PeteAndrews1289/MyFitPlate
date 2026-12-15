@@ -12,8 +12,11 @@ final class BuffetUITests: XCTestCase {
     }
 
     @MainActor
-    private func settle(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 12), XCUIApplication().debugDescription)
+    private func settle(_ element: XCUIElement, shareWaitBudget: Bool = false) {
+        let existenceLimit: TimeInterval = 12
+        let stabilityLimit: TimeInterval = 10
+        let deadline = ProcessInfo.processInfo.systemUptime + existenceLimit + stabilityLimit
+        XCTAssertTrue(element.waitForExistence(timeout: existenceLimit), XCUIApplication().debugDescription)
         var previous = CGRect.null
         var since = ProcessInfo.processInfo.systemUptime
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -23,7 +26,8 @@ final class BuffetUITests: XCTestCase {
             if previous != frame { previous = frame; since = now; return false }
             return now - since >= 0.6
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, XCUIApplication().debugDescription)
+        let timeout = shareWaitBudget ? max(0, deadline - ProcessInfo.processInfo.systemUptime) : stabilityLimit
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed, XCUIApplication().debugDescription)
     }
 
     @MainActor
@@ -101,7 +105,9 @@ final class BuffetUITests: XCTestCase {
         reveal(price, in: app)
         price.press(forDuration: 0.1)
         price.typeText("35")
-        settle(app.toolbars.buttons["Done"])
+        // The price toolbar can appear quickly while its frame queries are slow.
+        // Give those reads the unused existence time within the same 22-second budget.
+        settle(app.toolbars.buttons["Done"], shareWaitBudget: true)
         app.toolbars.buttons["Done"].press(forDuration: 0.1)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertEqual(price.value as? String, "35")
