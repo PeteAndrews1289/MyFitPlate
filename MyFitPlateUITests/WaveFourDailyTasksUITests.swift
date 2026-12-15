@@ -440,13 +440,24 @@ final class WaveFourDailyTasksUITests: XCTestCase {
                 if recent.count > 4 { recent.removeFirst() }
             }
 
-            guard read("exists", row.exists) == true,
-                  let bounds = read("bounds", row.frame),
-                  read("nonempty", !bounds.isEmpty) == true,
+            // A resolved snapshot proves the row exists and gives its bounds and enabled
+            // state in one query. Keep hit testing and the closing frame read live.
+            let before = clock.systemUptime
+            guard before < deadline else { return nil }
+            let snapshot = try? row.snapshot()
+            let after = clock.systemUptime
+            let interval = String(format: "%.3f-%.3f", before - start, after - start)
+            observations["exists"] = (snapshot == nil ? "unresolved" : "true") + " @\(interval)"
+            guard after < deadline, let snapshot else { return nil }
+            let bounds = snapshot.frame
+            observations["bounds"] = "\(bounds) @\(interval)"
+            observations["enabled"] = "\(snapshot.isEnabled) @\(interval)"
+
+            guard read("nonempty", !bounds.isEmpty) == true,
                   let viewport = read("viewport", app.frame),
                   read("containsRow", viewport.contains(bounds)) == true,
                   read("containsCenter", viewport.contains(CGPoint(x: bounds.midX, y: bounds.midY))) == true,
-                  read("enabled", row.isEnabled) == true,
+                  snapshot.isEnabled,
                   read("hittable", row.isHittable) == true,
                   let second = read("secondFrame", row.frame),
                   read("stationary", second == bounds) == true else { return nil }
