@@ -362,7 +362,7 @@ final class WaveFourDailyTasksUITests: XCTestCase {
         let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'exercise_options_' ")).firstMatch
         reveal(options, app: app); options.tap()
         let information = app.buttons["History & technique"]
-        information.tapFromCenter(in: app)
+        information.pressOnceFromCenter(in: app)
         let section = app.segmentedControls["exercise_information_section"]
         XCTAssertTrue(section.waitForExistence(timeout: 8), app.debugDescription)
         let technique = section.buttons["Technique"]
