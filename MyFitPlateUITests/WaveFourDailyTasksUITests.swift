@@ -361,8 +361,7 @@ final class WaveFourDailyTasksUITests: XCTestCase {
         let reps = app.textFields["set_reps_1"].firstMatch.value as? String
         let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'exercise_options_' ")).firstMatch
         reveal(options, app: app); options.tap()
-        let information = app.buttons["History & technique"]
-        information.pressOnceFromCenter(in: app)
+        guard pressHistoryAndTechnique(in: app) else { return }
         let section = app.segmentedControls["exercise_information_section"]
         XCTAssertTrue(section.waitForExistence(timeout: 8), app.debugDescription)
         let technique = section.buttons["Technique"]
@@ -405,6 +404,85 @@ final class WaveFourDailyTasksUITests: XCTestCase {
         XCTAssertEqual(app.textFields["set_reps_1"].firstMatch.value as? String, reps)
         XCTAssertEqual(taps, 1)
         try record("Technique sheet → unchanged workout", app: app)
+    }
+
+    private func pressHistoryAndTechnique(in app: XCUIApplication,
+                                          file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        struct Geometry: Equatable {
+            let bounds: CGRect
+            let viewport: CGRect
+        }
+
+        let clock = ProcessInfo.processInfo
+        let start = clock.systemUptime
+        let deadline = start + 10
+        let row = app.buttons["History & technique"]
+        var recent: [String] = []
+        var count = 0
+
+        func sample(_ phase: String) -> Geometry? {
+            count += 1
+            var observations: [String: String] = [:]
+            func read<T>(_ field: String, _ value: @autoclosure () -> T) -> T? {
+                let before = clock.systemUptime
+                guard before < deadline else { return nil }
+                let result = value()
+                let after = clock.systemUptime
+                let interval = String(format: "%.3f-%.3f", before - start, after - start)
+                observations[field] = "\(result) @\(interval)"
+                return after < deadline ? result : nil
+            }
+            defer {
+                let fields = ["exists", "bounds", "nonempty", "viewport", "containsRow", "containsCenter",
+                              "enabled", "hittable", "secondFrame", "stationary"]
+                let detail = fields.map { "\($0)=\(observations[$0] ?? "not evaluated")" }
+                recent.append("#\(count) \(phase) " + detail.joined(separator: " "))
+                if recent.count > 4 { recent.removeFirst() }
+            }
+
+            guard read("exists", row.exists) == true,
+                  let bounds = read("bounds", row.frame),
+                  read("nonempty", !bounds.isEmpty) == true,
+                  let viewport = read("viewport", app.frame),
+                  read("containsRow", viewport.contains(bounds)) == true,
+                  read("containsCenter", viewport.contains(CGPoint(x: bounds.midX, y: bounds.midY))) == true,
+                  read("enabled", row.isEnabled) == true,
+                  read("hittable", row.isHittable) == true,
+                  let second = read("secondFrame", row.frame),
+                  read("stationary", second == bounds) == true else { return nil }
+            return Geometry(bounds: bounds, viewport: viewport)
+        }
+
+        func fail(_ reason: String) -> Bool {
+            let elapsed = String(format: "%.3f", clock.systemUptime - start)
+            XCTFail("History & technique: \(reason) at \(elapsed)s. No press. Read intervals in seconds.\n"
+                    + recent.joined(separator: "\n"), file: file, line: line)
+            return false
+        }
+
+        var previous: Geometry?
+        while clock.systemUptime < deadline {
+            let current = sample("poll")
+            if let previousSample = previous, let current, current == previousSample {
+                if let final = sample("final"), final == current {
+                    let offset = CGVector(dx: final.bounds.midX - final.viewport.minX,
+                                          dy: final.bounds.midY - final.viewport.minY)
+                    let contact = app.coordinate(withNormalizedOffset: .zero).withOffset(offset)
+                    guard clock.systemUptime < deadline else { return fail("deadline before contact") }
+                    contact.press(forDuration: 0.1)
+                    return true
+                }
+                guard clock.systemUptime < deadline else { return fail("final deadline expired") }
+                // No contact was sent. Require two fresh samples within the original deadline.
+                previous = nil
+            } else {
+                // After any failed or mismatched pair, require two fresh matching samples.
+                previous = previous == nil ? current : nil
+            }
+            let remaining = deadline - clock.systemUptime
+            if remaining > 0 { Thread.sleep(forTimeInterval: min(0.1, remaining)) }
+        }
+        return fail("readiness deadline expired")
     }
 
     private func arguments(_ route: String, reset: Bool, extra: [String] = []) -> [String] {

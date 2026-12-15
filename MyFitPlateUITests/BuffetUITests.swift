@@ -12,11 +12,14 @@ final class BuffetUITests: XCTestCase {
     }
 
     @MainActor
-    private func settle(_ element: XCUIElement, shareWaitBudget: Bool = false) {
+    private func settle(_ element: XCUIElement) {
         let existenceLimit: TimeInterval = 12
         let stabilityLimit: TimeInterval = 10
         let deadline = ProcessInfo.processInfo.systemUptime + existenceLimit + stabilityLimit
-        XCTAssertTrue(element.waitForExistence(timeout: existenceLimit), XCUIApplication().debugDescription)
+        // This suite stops the test on the first failed assertion, before the caller can touch the control.
+        let exists = element.waitForExistence(timeout: existenceLimit)
+        XCTAssertTrue(exists, "Buffet control did not appear within 12 seconds.")
+        guard exists else { return }
         var previous = CGRect.null
         var since = ProcessInfo.processInfo.systemUptime
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -26,8 +29,11 @@ final class BuffetUITests: XCTestCase {
             if previous != frame { previous = frame; since = now; return false }
             return now - since >= 0.6
         }, object: nil)
-        let timeout = shareWaitBudget ? max(0, deadline - ProcessInfo.processInfo.systemUptime) : stabilityLimit
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed, XCUIApplication().debugDescription)
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        let result = remaining > 0 ? XCTWaiter.wait(for: [ready], timeout: remaining) : .timedOut
+        let finished = ProcessInfo.processInfo.systemUptime
+        XCTAssertEqual(result, .completed, "Buffet stability wait ended with \(deadline - finished)s remaining.")
+        XCTAssertLessThanOrEqual(finished, deadline, "Buffet readiness exceeded the shared 22-second budget.")
     }
 
     @MainActor
@@ -105,9 +111,7 @@ final class BuffetUITests: XCTestCase {
         reveal(price, in: app)
         price.press(forDuration: 0.1)
         price.typeText("35")
-        // The price toolbar can appear quickly while its frame queries are slow.
-        // Give those reads the unused existence time within the same 22-second budget.
-        settle(app.toolbars.buttons["Done"], shareWaitBudget: true)
+        settle(app.toolbars.buttons["Done"])
         app.toolbars.buttons["Done"].press(forDuration: 0.1)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertEqual(price.value as? String, "35")
