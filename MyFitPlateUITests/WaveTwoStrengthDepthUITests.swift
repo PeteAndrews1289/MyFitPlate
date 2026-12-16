@@ -107,13 +107,20 @@ final class WaveTwoStrengthDepthUITests: XCTestCase {
         let setID = complete.identifier
         open(app.buttons["workout_session_tools"], app: app)
         let mode = app.segmentedControls["session_tools_mode"]
-        XCTAssertTrue(mode.waitForExistence(timeout: 5)); mode.buttons["Targets"].tap()
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        mode.buttons["Targets"].tap()
+        guard let selectedAction = targetsAction(in: app) else {
+            XCTFail("Targets and Apply targets did not appear together within 5s. See Session mode samples.")
+            return
+        }
+        XCTAssertTrue(selectedAction.isEnabled, "Apply targets was disabled on selection")
         let apply = app.buttons["session_tools_apply"]
         XCTAssertTrue(apply.isEnabled)
         XCTAssertTrue(apply.isHittable)
         XCTAssertGreaterThanOrEqual(apply.frame.height, 44)
         XCTAssertTrue(app.frame.contains(apply.frame))
         record(app, "Strength - largest text whole-session targets")
+        XCTAssertEqual(apply.label, "Apply targets")
         apply.tap()
         XCTAssertTrue(apply.waitForNonExistence(timeout: 10))
         XCTAssertEqual(app.buttons[setID].value as? String, "Not completed")
@@ -122,6 +129,39 @@ final class WaveTwoStrengthDepthUITests: XCTestCase {
         XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.buttons[setID].value as? String, "Not completed")
         record(app, "Strength - whole-session Undo retains unperformed status")
+    }
+
+    @MainActor
+    private func targetsAction(in app: XCUIApplication) -> (any XCUIElementSnapshot)? {
+        let clock = ProcessInfo.processInfo
+        let start = clock.systemUptime
+        let deadline = start + 5
+        func descendants(_ root: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
+            var result = root.children
+            var index = 0
+            while index < result.count {
+                result += result[index].children
+                index += 1
+            }
+            return result
+        }
+
+        // Never combine a selection and footer from different accessibility samples.
+        while true {
+            let before = clock.systemUptime
+            guard before < deadline else { return nil }
+            let tree = try? app.snapshot()
+            let nodes = tree.map { descendants($0) } ?? []
+            let modes = nodes.filter { $0.elementType == .segmentedControl && $0.identifier == "session_tools_mode" }
+            let buttons = modes.flatMap { descendants($0) }.filter { $0.elementType == .button }
+            let selected = buttons.filter { $0.label == "Targets" }.map { $0.isSelected }
+            let actions = nodes.filter { $0.elementType == .button && $0.identifier == "session_tools_apply" }
+            let labels = actions.map { $0.label }
+            let end = clock.systemUptime
+            print("Session mode \(before - start)–\(end - start)s resolved \(tree != nil), Targets selected \(selected), Apply \(labels)")
+            guard end < deadline else { return nil }
+            if modes.count == 1, selected == [true], labels == ["Apply targets"] { return actions.first }
+        }
     }
 
     @MainActor
