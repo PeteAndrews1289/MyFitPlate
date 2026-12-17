@@ -13,6 +13,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+UNASSIGNED = "55acc7f3fd87722213b72c07d48cc777458bf4f9"
 FIRST = "289b85786e134bcf54c0c4a4f50826e31bbdeb93"
 BASE = "1732bda9de04667b49ded15c7ddfc7fbb326e4dd"
 BASE_TREE = "f9df5f75a38f117ffbac7a81229b993037ebcd0b"
@@ -75,17 +76,33 @@ def digest(path):
 def verify_event(env, event):
     require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_EVENT_NAME"] == "push"
             and env["GITHUB_REF"] == event["ref"] == "refs/heads/" + BRANCH
-            and env["GITHUB_RUN_ATTEMPT"] == "1" and event["created"] is False
-            and event["before"] == FIRST
+            and event["created"] is False
+            and event["before"] == UNASSIGNED
             and event["deleted"] is False and event["forced"] is False
             and env["GITHUB_SHA"] == event["after"], "Unexpected event or attempt")
 
 
+def prior_attempts(env):
+    # No automatic rerun. Refuse to repeat even setup if a prior attempt acquired a runner.
+    run, attempt = int(env["GITHUB_RUN_ID"]), int(env["GITHUB_RUN_ATTEMPT"])
+    require(run > 0 and attempt >= 1, "Invalid invocation")
+    for n in range(1, attempt):
+        url = f"https://api.github.com/repos/{REPO}/actions/runs/{run}/attempts/{n}/jobs"
+        data = json.loads(output("/usr/bin/curl", "-qfsS", "--max-time", "30", url))
+        require(data["total_count"] == 1, "Unexpected job inventory")
+        job, = data["jobs"]
+        require(job["head_sha"] == env["GITHUB_SHA"] and job["run_id"] == run and job["run_attempt"] == n
+                and job["status"] == "completed" and job["conclusion"] == "cancelled"
+                and job["runner_id"] == 0 and not job["runner_name"] and job["steps"] == [],
+                "Prior attempt was not an unassigned cancellation")
+
+
 def revision(tmp, head):
     require(output("git", "rev-parse", "HEAD") == head
-            and output("git", "log", "-1", "--format=%P") == FIRST
+            and output("git", "log", "-1", "--format=%P") == UNASSIGNED
+            and output("git", "log", "-1", "--format=%P", UNASSIGNED) == FIRST
             and output("git", "log", "-1", "--format=%P", FIRST) == BASE
-            and set(output("git", "diff", "--no-renames", "--name-only", FIRST, head).splitlines()) == WRAPPER
+            and set(output("git", "diff", "--no-renames", "--name-only", UNASSIGNED, head).splitlines()) == WRAPPER
             and output("git", "rev-parse", BASE + "^{tree}") == BASE_TREE, "Wrong source commit")
     require(not output("git", "status", "--porcelain", "--untracked-files=no"), "Dirty source")
     paths = set(output("git", "diff", "--no-renames", "--name-only", BASE, head).splitlines())
@@ -392,6 +409,8 @@ def main():
         loopback()
         return
     verify_event(os.environ, json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()))
+    if action == "verify":
+        prior_attempts(os.environ)
     tmp = Path(os.environ["RUNNER_TEMP"]).resolve()
     head = os.environ["GITHUB_SHA"]
     evidence = tmp / "pr11-private"
@@ -406,7 +425,7 @@ def main():
         require(os.uname().sysname == "Darwin", "macOS only")
         actual = revision(tmp, head)
         evidence.mkdir()
-        save(evidence / "source.json", dict(parent=FIRST, release=BASE, candidate=CANDIDATE, source=actual, head=head, run=run_id))
+        save(evidence / "source.json", dict(parent=UNASSIGNED, release=BASE, candidate=CANDIDATE, source=actual, head=head, run=run_id))
         print("Verified source", actual)
     elif action == "observe":
         actual = revision(tmp, head)
