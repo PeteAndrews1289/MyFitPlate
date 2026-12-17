@@ -959,12 +959,29 @@ struct StrengthSetRow: View {
     var body: some View {
         setEntry
             .onChange(of: focusedField) { _, field in
+#if DEBUG && targetEnvironment(simulator)
+                if ContactTrialTrace.shared.keyboard {
+                    let requested = inputFocus?.wrappedValue
+                    ContactTrialTrace.shared.emit("rowFocus=\(ContactTrialTrace.field(field)) requestedFocus=\(ContactTrialTrace.field(requested?.field)) sameSet=\(requested?.setID == set.id)")
+                }
+#endif
                 if let field {
                     inputFocus?.wrappedValue = StrengthSetInput(setID: set.id, field: field)
                 } else {
                     Task { @MainActor in
                         await Task.yield()
-                        if focusedField == nil, inputFocus?.wrappedValue?.setID == set.id { inputFocus?.wrappedValue = nil }
+#if DEBUG && targetEnvironment(simulator)
+                        if ContactTrialTrace.shared.keyboard {
+                            let live = inputFocus?.wrappedValue
+                            ContactTrialTrace.shared.emit("deferredCheck row=\(ContactTrialTrace.field(focusedField)) parent=\(ContactTrialTrace.field(live?.field)) sameSet=\(live?.setID == set.id)")
+                        }
+#endif
+                        if focusedField == nil, inputFocus?.wrappedValue?.setID == set.id {
+                            inputFocus?.wrappedValue = nil
+#if DEBUG && targetEnvironment(simulator)
+                            if ContactTrialTrace.shared.keyboard { ContactTrialTrace.shared.emit("deferredClear") }
+#endif
+                        }
                     }
                 }
             }

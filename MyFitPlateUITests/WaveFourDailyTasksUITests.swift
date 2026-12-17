@@ -351,7 +351,7 @@ final class WaveFourDailyTasksUITests: XCTestCase {
     }
 
     func testTechniqueStepsOpenOfflineAndReturnWithoutChangingTheSet() throws {
-        let app = launch("workout-player", reset: true)
+        let app = launch("workout-player", reset: true, extra: ["-pr11-geometry-26"])
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'set_complete_' ")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         let firstID = first.identifier

@@ -1,0 +1,67 @@
+name: PR11 isolated contacts
+
+on:
+  push:
+    branches: [codex/pr11-contact-k5tr7v]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr11-contacts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    name: PR11 two contacts (diagnostic only)
+    if: >-
+      github.repository == 'PeteAndrews1289/MyFitPlate' &&
+      github.ref == 'refs/heads/codex/pr11-contact-k5tr7v' &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.event.created && !github.event.deleted && !github.event.forced &&
+      github.sha == github.event.after
+    runs-on: macos-15
+    timeout-minutes: 130
+    env:
+      FIREBASE_CLI_VERSION: "16.0.0"
+      FIREBASE_JAVA_VERSION: "25"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the diagnostic parent and original candidate tree
+        run: python3 -IB scripts/pr11_contacts.py verify
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.FIREBASE_JAVA_VERSION }}
+          overwrite-settings: false
+          settings-path: ${{ runner.temp }}/maven
+      - name: Probe loopback emulators, build once and execute the selected cases
+        id: observe
+        timeout-minutes: 110
+        shell: bash
+        run: |
+          umask 077
+          python3 -IB scripts/pr11_contacts.py observe > "$RUNNER_TEMP/pr11-session.txt" 2>&1
+      - name: Seal first results even on a failed test
+        id: seal
+        if: ${{ !cancelled() && (steps.observe.outcome == 'success' || steps.observe.outcome == 'failure') }}
+        timeout-minutes: 6
+        run: python3 -IB scripts/pr11_contacts.py seal
+      - name: Retain encrypted evidence only
+        if: ${{ !cancelled() && steps.seal.outcome == 'success' }}
+        timeout-minutes: 6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: first-executions-${{ github.run_id }}
+          path: ${{ runner.temp }}/pr11.aea
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

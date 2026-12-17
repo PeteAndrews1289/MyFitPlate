@@ -140,7 +140,7 @@ final class WaveOneStrengthLoggingUITests: XCTestCase {
 
     @MainActor
     func testLargestTextKeyboardCommandsRemainReachableWithoutLoggingOnNext() throws {
-        let app = launch(flags: ["-screenshot-dark-mode", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let app = launch(flags: ["-pr11-commands-26", "-screenshot-dark-mode", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let complete = firstCompletion(app)
         let setID = complete.identifier.replacingOccurrences(of: "set_complete_", with: "")
         let row = element(app, "strength_set_row_" + setID)
@@ -157,15 +157,23 @@ final class WaveOneStrengthLoggingUITests: XCTestCase {
         assertKeyboardCommandBounds(app)
 
         // These touches are two points inside the edges of the intended 44-point controls.
+        @MainActor func firstAX() -> String {
+            let start = Date().timeIntervalSince1970
+            let label = context.label
+            let end = Date().timeIntervalSince1970
+            let kind = label.contains("Reps") ? "reps" : (label.contains("Load in") ? "load" : "other")
+            print("firstAX start=\(start) end=\(end) caption=\(kind)")
+            return label
+        }
         let right = CGVector(dx: 20, dy: 0)
         let left = CGVector(dx: -20, dy: 0)
         tapNavigation(next, in: app, offset: right)
-        XCTAssertTrue(context.label.contains("Reps"))
+        XCTAssertTrue(firstAX().contains("Reps"))
         XCTAssertTrue(reps.isHittable)
         tapNavigation(previous, in: app, offset: left)
-        XCTAssertTrue(context.label.contains("Load in"))
+        XCTAssertTrue(firstAX().contains("Load in"))
         tapNavigation(next, in: app, offset: right)
-        XCTAssertTrue(context.label.contains("Reps"))
+        XCTAssertTrue(firstAX().contains("Reps"))
 
         let initialReps = try XCTUnwrap(Int(reps.value as? String ?? ""))
         app.buttons["workout_input_decrease"].tapFromCenter(in: app, offset: CGVector(dx: 0, dy: 20))

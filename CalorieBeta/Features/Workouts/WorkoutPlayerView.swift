@@ -398,6 +398,9 @@ struct WorkoutPlayerView: View {
         }
         .visibleActivity(.activeWorkout, owner: ownerID, sessionID: didStartSession && !hasLeftSession ? draft.sessionID : nil)
         .onAppear(perform: startSession)
+#if DEBUG && targetEnvironment(simulator)
+        .onAppear { ContactTrialTrace.shared.listen() }
+#endif
         .onDisappear {
             if DIContainer.shared.authService.currentUserID != ownerID {
                 totalWorkoutTimer.pause()
@@ -411,6 +414,11 @@ struct WorkoutPlayerView: View {
         .interactiveDismissDisabled(true)
         .onChange(of: restTimer.state) { _, _ in persistDraft() }
         .onChange(of: setInputFocus) { _, input in
+#if DEBUG && targetEnvironment(simulator)
+            if ContactTrialTrace.shared.keyboard {
+                ContactTrialTrace.shared.emit("observedFocus=\(ContactTrialTrace.field(input?.field))")
+            }
+#endif
             if let input { selectedSetID = input.setID }
         }
         .onReceive(routine.$exercises.dropFirst()) { exercises in
@@ -477,6 +485,14 @@ struct WorkoutPlayerView: View {
                     .padding(.vertical, AppSpacing.compact)
                     .background(AppPalette.canvas)
                     .accessibilityIdentifier("workout_input_context")
+#if DEBUG && targetEnvironment(simulator)
+                    .onChange(of: focusedInputContext, initial: true) { _, caption in
+                        if ContactTrialTrace.shared.keyboard {
+                            let kind = caption.contains("Reps") ? "reps" : (caption.contains("Load in") ? "load" : "other")
+                            ContactTrialTrace.shared.emit("caption=\(kind) \(ContactTrialTrace.shared.responder())")
+                        }
+                    }
+#endif
             }
             if restTimer.state != nil || restTimer.completion != nil {
                 WorkoutRestControlsView(timer: restTimer, context: restExerciseName,
@@ -567,6 +583,11 @@ struct WorkoutPlayerView: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
+#if DEBUG && targetEnvironment(simulator)
+        .background {
+            if ContactTrialTrace.shared.keyboard { AccessoryMarker().allowsHitTesting(false).accessibilityHidden(true) }
+        }
+#endif
     }
 
     private func exerciseList(_ proxy: ScrollViewProxy) -> some View {
@@ -1117,6 +1138,10 @@ struct WorkoutPlayerView: View {
     }
 
     private func moveInputFocus(from input: StrengthSetInput) {
+#if DEBUG && targetEnvironment(simulator)
+        ContactTrialTrace.command("next", input, setInputFocus)
+        defer { ContactTrialTrace.command("nextReturn", input, setInputFocus) }
+#endif
         if input.field == .weight {
             setInputFocus = StrengthSetInput(setID: input.setID, field: .reps)
         } else {
@@ -1130,6 +1155,10 @@ struct WorkoutPlayerView: View {
     }
 
     private func moveInputFocusBackward(from input: StrengthSetInput) {
+#if DEBUG && targetEnvironment(simulator)
+        ContactTrialTrace.command("previous", input, setInputFocus)
+        defer { ContactTrialTrace.command("previousReturn", input, setInputFocus) }
+#endif
         if input.field == .reps {
             setInputFocus = StrengthSetInput(setID: input.setID, field: .weight)
         } else if let previous = WorkoutSetNavigation.previousInput(before: input.setID, in: navigationExercises) {

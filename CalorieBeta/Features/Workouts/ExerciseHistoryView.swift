@@ -9,6 +9,22 @@ struct ExerciseHistoryView: View {
     let routineID: String?
     @State private var scope = 0
     @State private var section = 0
+#if DEBUG && targetEnvironment(simulator)
+    @State private var sheetToken = UUID()
+
+    private var observedSection: Binding<Int> {
+        let original = $section
+        let trace = ContactTrialTrace.shared
+        guard trace.history else { return original }
+        return Binding(get: { original.wrappedValue }, set: { value, transaction in
+            trace.emit("write before=\(original.wrappedValue) requested=\(value) \(trace.native())")
+            original.transaction(transaction).wrappedValue = value
+            trace.emit("read=\(original.wrappedValue) \(trace.native())")
+        })
+    }
+#else
+    private var observedSection: Binding<Int> { $section }
+#endif
     @State private var media: WorkoutInstructionMedia?
     @State private var mediaURL: URL?
     @State private var builtinMedia: WorkoutBuiltinInstructionMedia?
@@ -35,7 +51,7 @@ struct ExerciseHistoryView: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Exercise information", selection: $section) {
+                    Picker("Exercise information", selection: observedSection) {
                         Text("History").tag(0)
                         Text("Technique").tag(1)
                     }
@@ -48,6 +64,11 @@ struct ExerciseHistoryView: View {
                     Section(guide == nil ? "How to perform" : "Quick cue") {
                         Text(howTo).appTextRole(.body).fontWeight(.semibold)
                             .accessibilityIdentifier("exercise_technique_cue")
+#if DEBUG && targetEnvironment(simulator)
+                            .onAppear {
+                                if ContactTrialTrace.shared.history { ContactTrialTrace.shared.emit("cueAppeared") }
+                            }
+#endif
                         if let guide {
                             if guide.canonicalName != exercise.name {
                                 Text(guide.canonicalName).appTextRole(.caption).foregroundStyle(.secondary)
@@ -173,6 +194,23 @@ struct ExerciseHistoryView: View {
                 }
             }
             .onAppear(perform: loadMedia)
+#if DEBUG && targetEnvironment(simulator)
+            .onAppear {
+                let trace = ContactTrialTrace.shared
+                guard trace.history else { return }
+                trace.identity(sheetToken)
+                trace.emit("appeared index=\(section)")
+                trace.observe()
+            }
+            .onChange(of: section) { _, index in
+                guard ContactTrialTrace.shared.history else { return }
+                ContactTrialTrace.shared.identity(sheetToken)
+                ContactTrialTrace.shared.emit("stored index=\(index)")
+            }
+            .onDisappear {
+                if ContactTrialTrace.shared.history { ContactTrialTrace.shared.emit("disappeared index=\(section)") }
+            }
+#endif
             .fileImporter(isPresented: $importing, allowedContentTypes: [.movie]) { result in
                 do {
                     let url = try result.get()
@@ -327,3 +365,303 @@ private struct CaptionedInstructionPlayer: View {
         }.onDisappear { player.pause() }
     }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+/// Local synthetic fixture only. No recognition, real accounts, field contents or global event hooks.
+@MainActor
+final class ContactTrialTrace: NSObject {
+    static let shared = ContactTrialTrace()
+    private let trial: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard ["-ui-testing", "-screenshot-mode", "workout-player", "-ui-testing-reset-workout-draft",
+               "-ui-testing-reset-equipment"].allSatisfy(args.contains) else { return nil }
+        guard let i = args.firstIndex(of: "-screenshot-screen"), args.indices.contains(i + 1),
+              args[i + 1] == "workout-player", args.contains("-pr11-geometry-26") != args.contains("-pr11-commands-26") else { return nil }
+        if args.contains("-pr11-geometry-26"), args.contains("-ui-testing-reset-editor-drafts") { return "T" }
+        if args.contains("-pr11-commands-26"), args.contains("UICTContentSizeCategoryAccessibilityXXXL") { return "K" }
+        return nil
+    }()
+    var history: Bool { trial == "T" }
+    var keyboard: Bool { trial == "K" }
+    static func field(_ field: StrengthSetInput.Field?) -> String {
+        switch field {
+        case .weight: return "load"
+        case .reps: return "reps"
+        case nil: return "none"
+        }
+    }
+    static func command(_ name: String, _ captured: StrengthSetInput, _ current: StrengthSetInput?) {
+        guard shared.keyboard else { return }
+        shared.emit("\(name) captured=\(field(captured.field)) live=\(field(current?.field)) sameSet=\(captured.setID == current?.setID)")
+    }
+    func native() -> String {
+        guard let control = picker, control.window != nil else { return "noLivePicker" }
+        return "native=\(control.selectedSegmentIndex) tracking=\(control.isTracking) inside=\(control.isTouchInside)"
+    }
+    private var token: UUID?
+    func identity(_ candidate: UUID) {
+        if token != candidate {
+            emit(token == nil ? "initial state" : "state replaced")
+            token = candidate
+        }
+    }
+    private func scroll(_ control: UISegmentedControl) -> String {
+        var ancestor = control.superview
+        while let current = ancestor {
+            if let scroll = current as? UIScrollView {
+                return "offset=\(scroll.contentOffset.y) tracking=\(scroll.isTracking) drag=\(scroll.isDragging) decel=\(scroll.isDecelerating)"
+            }
+            ancestor = current.superview
+        }
+        return "noScroll"
+    }
+    private let session = UUID().uuidString
+    private var rows: [String] = []
+    private weak var picker: UISegmentedControl?
+    private let observer = PassiveContact(target: nil, action: nil)
+
+    func emit(_ event: String) {
+        guard let trial, rows.count < 220 else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        rows.append("\(time) wall=\(Date().timeIntervalSince1970) \(event)")
+        let count = rows.count
+        Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+            guard self.rows.count == count else { return }
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent("pr11-contact26-\(trial)-\(session)-\(count).json")
+            if let bytes = try? JSONEncoder().encode(self.rows) {
+                try? bytes.write(to: path, options: .withoutOverwriting)
+            }
+        }
+    }
+
+    private let labels = NSMapTable<AnyObject, NSNumber>(keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+    private var sequence = 0
+    private func tag(_ value: AnyObject?) -> String {
+        guard let value else { return "-" }
+        if let existing = labels.object(forKey: value) { return existing.stringValue }
+        sequence += 1
+        labels.setObject(NSNumber(value: sequence), forKey: value)
+        return String(sequence)
+    }
+
+    private weak var fieldView: UITextField?
+    private var listening = false
+    private var keyboardFrame: CGRect?
+    private var reportedVisible = false
+    func listen() {
+        guard keyboard, !listening else { return }
+        listening = true
+        for name in [UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification,
+                     UIResponder.keyboardDidShowNotification, UIResponder.keyboardDidHideNotification,
+                     UIResponder.keyboardDidChangeFrameNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(notified(_:)), name: name, object: nil)
+        }
+        emit("listening viewerEnabled=\(UILargeContentViewerInteraction.isEnabled)")
+    }
+    @objc private func notified(_ note: Notification) {
+        if let field = note.object as? UITextField {
+            let entering = note.name == UITextField.textDidBeginEditingNotification
+            if entering { fieldView = field }
+            emit("editing enter=\(entering) field=\(tag(field)) key=\(field.keyboardType.rawValue) first=\(field.isFirstResponder)")
+            if !entering && fieldView === field { fieldView = nil }
+        } else {
+            keyboardFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+            if note.name == UIResponder.keyboardDidShowNotification { reportedVisible = true }
+            if note.name == UIResponder.keyboardDidHideNotification { reportedVisible = false }
+            emit("keyboard event=\(note.name.rawValue) \(responder())")
+        }
+    }
+    func responder() -> String {
+        "responder=\(tag(fieldView)) first=\(fieldView?.isFirstResponder == true) key=\(fieldView?.keyboardType.rawValue ?? -1) shown=\(reportedVisible) keyboardFrame=\(String(describing: keyboardFrame))"
+    }
+
+    private weak var marker: ContactAnchor?
+    private var lastHost = ""
+    private let viewers = NSHashTable<UIGestureRecognizer>.weakObjects()
+    private func hierarchy(_ start: UIView?) -> String {
+        var view = start
+        var result = [String]()
+        while let item = view, result.count < 32 {
+            result.append("\(type(of: item))#\(tag(item))")
+            view = item.superview
+        }
+        return result.joined(separator: "/")
+    }
+    private func watchViewer(_ start: UIView?) {
+        var view = start
+        while let item = view {
+            for interaction in item.interactions.compactMap({ $0 as? UILargeContentViewerInteraction }) {
+                let gesture = interaction.gestureRecognizerForExclusionRelationship
+                if !viewers.contains(gesture) {
+                    viewers.add(gesture)
+                    gesture.addTarget(self, action: #selector(viewerSignal(_:)))
+                    emit("viewerObserver view=\(tag(item)) gesture=\(tag(gesture))")
+                }
+            }
+            view = item.superview
+        }
+    }
+    @objc private func viewerSignal(_ gesture: UIGestureRecognizer) {
+        emit("viewerSignal gesture=\(tag(gesture)) state=\(gesture.state.rawValue)")
+    }
+    func accessory(_ anchor: ContactAnchor) {
+        guard keyboard else { return }
+        guard let window = anchor.window else {
+            if marker === anchor {
+                marker = nil
+                lastHost = ""
+                emit("accessoryDetached")
+            }
+            return
+        }
+        marker = anchor
+        install(window)
+        let host = "window=\(tag(window)) rect=\(anchor.convert(anchor.bounds, to: window)) ready=\(observer.view === window) host=\(hierarchy(anchor))"
+        if lastHost != host {
+            lastHost = host
+            emit("accessory \(host)")
+            watchViewer(anchor)
+        }
+    }
+
+    private func install(_ window: UIWindow) {
+        guard observer.view !== window else { return }
+        observer.view?.removeGestureRecognizer(observer)
+        observer.cancelsTouchesInView = false
+        observer.delaysTouchesBegan = false
+        observer.delaysTouchesEnded = false
+        window.addGestureRecognizer(observer)
+        emit("probeReady window=\(tag(window)) attached=\(observer.view === window) key=\(window.isKeyWindow)")
+    }
+    func observe() {
+        guard history else { return }
+        Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                for window in scene.windows where window.isKeyWindow {
+                    self.install(window)
+                    if let control = self.findPicker(window) { self.attach(control) } else { self.emit("lookupMiss") }
+                }
+            }
+        }
+    }
+    private func controlState(_ control: UISegmentedControl, _ window: UIWindow) -> String {
+        "picker=\(tag(control)) frame=\(control.convert(control.bounds, to: window)) \(native()) \(scroll(control))"
+    }
+    func contact(_ phase: String, touch: UITouch) -> Bool {
+        guard let window = touch.window, window === observer.view else { return false }
+        let point = touch.location(in: window)
+        let stamp = touch.timestamp
+        let callback = ProcessInfo.processInfo.systemUptime
+        var details: String
+        if history {
+            guard let control = picker?.window === window ? picker : findPicker(window) else {
+                emit("noPickerAtTouch")
+                return false
+            }
+            let frame = control.convert(control.bounds, to: window)
+            if phase == "down", !frame.insetBy(dx: -8, dy: -12).contains(point) { return false }
+            attach(control)
+            details = "routed=\(touch.view?.isDescendant(of: control) == true) \(controlState(control, window))"
+            if phase == "down" {
+                Task { @MainActor [weak control, weak window] in
+                    do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+                    guard let control, let window else { return self.emit("pickerReleased") }
+                    let same = control.window === window && self.findPicker(window) === control
+                    self.emit("settled sameControl=\(same) \(self.controlState(control, window))")
+                }
+            }
+        } else {
+            guard keyboard, let marker, marker.window === window else { return false }
+            let frame = marker.convert(marker.bounds, to: window)
+            if phase == "down", !frame.insetBy(dx: -4, dy: -4).contains(point) { return false }
+            if phase == "down" { watchViewer(touch.view) }
+            details = "bar=\(frame) matchedWindow=\(marker.window === window) \(responder())"
+        }
+        let screen = window.convert(point, to: window.screen.coordinateSpace)
+        let gestures = (touch.gestureRecognizers ?? []).prefix(32).map {
+            "\(type(of: $0))#\(tag($0))=\($0.state.rawValue)\(viewers.contains($0) ? "-viewer" : "")"
+        }.joined(separator: ",")
+        emit("contact \(phase) touch=\(tag(touch)) stamp=\(stamp) callback=\(callback) window=\(tag(window)) point=\(point) screen=\(screen) \(details) recipient=\(hierarchy(touch.view)) gestures=\(gestures)")
+        return true
+    }
+
+    private func findPicker(_ view: UIView) -> UISegmentedControl? {
+        if let control = view as? UISegmentedControl, control.numberOfSegments == 2,
+           control.titleForSegment(at: 1) == "Technique" || control.accessibilityIdentifier == "exercise_information_section" {
+            return control
+        }
+        for child in view.subviews {
+            if let control = findPicker(child) { return control }
+        }
+        return nil
+    }
+
+    private func attach(_ control: UISegmentedControl) {
+        guard picker !== control else { return }
+        picker?.removeTarget(self, action: nil, for: .allEvents)
+        picker = control
+        control.addTarget(self, action: #selector(down(_:)), for: .touchDown)
+        control.addTarget(self, action: #selector(changed(_:)), for: .valueChanged)
+        control.addTarget(self, action: #selector(up(_:)), for: .touchUpInside)
+        control.addTarget(self, action: #selector(cancelled(_:)), for: .touchCancel)
+        emit("attached picker=\(tag(control)) index=\(control.selectedSegmentIndex) nativeTracking=\(control.isTracking)")
+    }
+
+    @objc private func down(_ control: UISegmentedControl) { emit("touchDown \(scroll(control)) index=\(control.selectedSegmentIndex) nativeTracking=\(control.isTracking)") }
+    @objc private func changed(_ control: UISegmentedControl) { emit("valueChanged index=\(control.selectedSegmentIndex) nativeTracking=\(control.isTracking)") }
+    @objc private func up(_ control: UISegmentedControl) { emit("touchUpInside index=\(control.selectedSegmentIndex) nativeTracking=\(control.isTracking)") }
+    @objc private func cancelled(_ control: UISegmentedControl) { emit("cancel index=\(control.selectedSegmentIndex) nativeTracking=\(control.isTracking)") }
+
+}
+
+/// Never recognize or arbitrate. Only track one synthetic toolbar or picker touch.
+private final class PassiveContact: UIGestureRecognizer {
+    private weak var tracked: UITouch?
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        guard let touch = touches.first, ContactTrialTrace.shared.contact("down", touch: touch) else {
+            state = .failed
+            return
+        }
+        tracked = touch
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        if let tracked, touches.contains(tracked) { _ = ContactTrialTrace.shared.contact("up", touch: tracked) }
+        state = .failed
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        if let tracked, touches.contains(tracked) { _ = ContactTrialTrace.shared.contact("cancel", touch: tracked) }
+        state = .failed
+    }
+    override func reset() {
+        super.reset()
+        tracked = nil
+    }
+}
+
+final class ContactAnchor: UIView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        ContactTrialTrace.shared.accessory(self)
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        ContactTrialTrace.shared.accessory(self)
+    }
+}
+struct AccessoryMarker: UIViewRepresentable {
+    func makeUIView(context: Context) -> ContactAnchor {
+        let anchor = ContactAnchor()
+        anchor.isUserInteractionEnabled = false
+        anchor.accessibilityElementsHidden = true
+        return anchor
+    }
+    func updateUIView(_ uiView: ContactAnchor, context: Context) {}
+}
+#endif
