@@ -159,14 +159,12 @@ final class WaveOneStrengthLoggingUITests: XCTestCase {
         // These touches are two points inside the edges of the intended 44-point controls.
         let right = CGVector(dx: 20, dy: 0)
         let left = CGVector(dx: -20, dy: 0)
-        XCTAssertTrue(next.isHittable)
-        next.tapFromCenter(in: app, offset: right)
+        tapNavigation(next, in: app, offset: right)
         XCTAssertTrue(context.label.contains("Reps"))
         XCTAssertTrue(reps.isHittable)
-        XCTAssertTrue(previous.isHittable)
-        previous.tapFromCenter(in: app, offset: left)
+        tapNavigation(previous, in: app, offset: left)
         XCTAssertTrue(context.label.contains("Load in"))
-        next.tapFromCenter(in: app, offset: right)
+        tapNavigation(next, in: app, offset: right)
         XCTAssertTrue(context.label.contains("Reps"))
 
         let initialReps = try XCTUnwrap(Int(reps.value as? String ?? ""))
@@ -188,6 +186,43 @@ final class WaveOneStrengthLoggingUITests: XCTestCase {
         reveal(reps, app: app); reps.tap()
         logSet.tapFromCenter(in: app, offset: left)
         XCTAssertEqual(complete.value as? String, "Completed")
+    }
+
+    @MainActor
+    private func tapNavigation(_ button: XCUIElement, in app: XCUIApplication, offset: CGVector,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let clock = ProcessInfo.processInfo
+        let deadline = clock.systemUptime + 5
+        var resolved: (any XCUIElementSnapshot)?
+        while resolved == nil && clock.systemUptime < deadline {
+            resolved = try? button.snapshot()
+        }
+        guard let snapshot = resolved, snapshot.isEnabled, clock.systemUptime < deadline else {
+            return XCTFail("Keyboard command missing, disabled or late.", file: file, line: line)
+        }
+        let bounds = snapshot.frame
+        let viewport = app.frame
+        let point = CGPoint(x: bounds.midX + offset.dx, y: bounds.midY + offset.dy)
+        // iOS 18 reports the glyph bounds. Exercise the same edge of its 44 pt target.
+        if #available(iOS 26.0, *) {
+            guard bounds.width >= 43.5, bounds.height >= 43.5, bounds.contains(point) else {
+                return XCTFail("Keyboard command no longer covers its intended edge.", file: file, line: line)
+            }
+        }
+        // Compare snapshots across the live hit test. On iOS 18 the live frame
+        // conversion can change the last bit of a stationary glyph's bounds.
+        guard !bounds.isEmpty, viewport.contains(bounds), viewport.contains(point),
+              clock.systemUptime < deadline, button.isHittable,
+              clock.systemUptime < deadline, let closing = try? button.snapshot(),
+              closing.isEnabled, closing.frame == bounds, clock.systemUptime < deadline else {
+            return XCTFail("Expected a visible, hittable, stationary command at \(point).", file: file, line: line)
+        }
+        let contact = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - viewport.minX, dy: point.y - viewport.minY))
+        guard clock.systemUptime < deadline else {
+            return XCTFail("Keyboard command readiness exceeded 5 seconds.", file: file, line: line)
+        }
+        contact.tap()
     }
 
     @MainActor

@@ -416,7 +416,8 @@ final class WaveFourDailyTasksUITests: XCTestCase {
         let clock = ProcessInfo.processInfo
         let start = clock.systemUptime
         let deadline = start + 10
-        let row = app.buttons["History & technique"]
+        let title = "History & technique"
+        let row = app.buttons[title]
         var recent: [String] = []
         var count = 0
 
@@ -440,21 +441,31 @@ final class WaveFourDailyTasksUITests: XCTestCase {
                 if recent.count > 4 { recent.removeFirst() }
             }
 
-            // A resolved snapshot proves the row exists and gives its bounds and enabled
-            // state in one query. Keep hit testing and the closing frame read live.
+            // Resolve one exact menu button and its viewport in the same observation.
+            // The menu can stay visible at fixed bounds while its hit point changes.
             let before = clock.systemUptime
             guard before < deadline else { return nil }
-            let snapshot = try? row.snapshot()
+            guard let tree = try? app.snapshot() else {
+                observations["exists"] = String(format: "unresolved @%.3f-%.3f", before - start, clock.systemUptime - start)
+                return nil
+            }
+            var pending = tree.children
+            var matches: [any XCUIElementSnapshot] = []
+            while let node = pending.popLast() {
+                if node.elementType == .button && node.label == title { matches.append(node) }
+                pending += node.children
+            }
             let after = clock.systemUptime
             let interval = String(format: "%.3f-%.3f", before - start, after - start)
-            observations["exists"] = (snapshot == nil ? "unresolved" : "true") + " @\(interval)"
-            guard after < deadline, let snapshot else { return nil }
+            observations["exists"] = "\(matches.count) matches @\(interval)"
+            guard after < deadline, matches.count == 1, let snapshot = matches.first else { return nil }
             let bounds = snapshot.frame
+            let viewport = tree.frame
             observations["bounds"] = "\(bounds) @\(interval)"
             observations["enabled"] = "\(snapshot.isEnabled) @\(interval)"
+            observations["viewport"] = "\(viewport) @\(interval)"
 
-            guard read("nonempty", !bounds.isEmpty) == true,
-                  let viewport = read("viewport", app.frame),
+            guard read("nonempty", !bounds.isEmpty && !bounds.isInfinite && !viewport.isEmpty && !viewport.isInfinite) == true,
                   read("containsRow", viewport.contains(bounds)) == true,
                   read("containsCenter", viewport.contains(CGPoint(x: bounds.midX, y: bounds.midY))) == true,
                   snapshot.isEnabled,

@@ -48,13 +48,21 @@ final class PlannerWorkflowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["planner_previous_week"].exists)
         attach(app, "Planner - meals and inline actions")
         log.tap()
-        let logged = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Logged"), object: log)
-        XCTAssertEqual(XCTWaiter.wait(for: [logged], timeout: 8), .completed)
+        let clock = ProcessInfo.processInfo
+        let start = clock.systemUptime
+        let deadline = start + 8
+        XCTAssertTrue(waitForLogged(log, until: deadline), "Expected disabled Logged within 8 seconds.")
         XCTAssertFalse(log.isEnabled)
+        let undoStart = clock.systemUptime
+        XCTAssertLessThan(undoStart, deadline, "Logged stopped responding before Undo.")
         app.buttons["planner_undo_logged_portion"].tap()
+        let undoEnd = clock.systemUptime
+        print("Planner disabled at \(undoStart - start)s, Undo returned at \(undoEnd - start)s")
+        XCTAssertLessThan(undoEnd, deadline, "Undo stalled after Logged.")
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Log my portion"), object: log)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
         XCTAssertTrue(log.isEnabled)
+        print("Planner restored after Undo in \(clock.systemUptime - undoEnd)s")
         app.buttons["planner_meal_options_planned-0-0"].tap()
         app.buttons["Adjust before logging"].tap()
         XCTAssertTrue(app.buttons["planned_log_action"].waitForExistence(timeout: 5))
@@ -62,6 +70,22 @@ final class PlannerWorkflowUITests: XCTestCase {
         app.buttons["planner_edit_planned-0-0"].tap()
         XCTAssertTrue(app.staticTexts["planner_portion_nutrition"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["planner_portion_nutrition"].label.contains("475"))
+    }
+
+    @MainActor
+    private func waitForLogged(_ log: XCUIElement, until deadline: TimeInterval) -> Bool {
+        let clock = ProcessInfo.processInfo
+        // Query immediately. A remote read may itself outlast the remaining budget.
+        while clock.systemUptime < deadline {
+            let snapshot = try? log.snapshot()
+            let remaining = deadline - clock.systemUptime
+            guard remaining > 0 else { return false }
+            if let snapshot, snapshot.label == "Logged" {
+                return !snapshot.isEnabled && clock.systemUptime < deadline
+            }
+            Thread.sleep(forTimeInterval: min(0.1, remaining))
+        }
+        return false
     }
 
     @MainActor
