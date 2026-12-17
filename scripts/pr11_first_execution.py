@@ -13,6 +13,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+FIRST = "289b85786e134bcf54c0c4a4f50826e31bbdeb93"
 BASE = "1732bda9de04667b49ded15c7ddfc7fbb326e4dd"
 BASE_TREE = "f9df5f75a38f117ffbac7a81229b993037ebcd0b"
 CANDIDATE = "a4d66e72a7e24681955a61bcd1d3d67c0ea8c26b"
@@ -58,7 +59,9 @@ def save(path, value):
 
 
 def output(*args):
-    return sp.check_output(args, text=True, timeout=60).strip()
+    # CoreSimulator may need more than a minute to enumerate runtimes on a fresh hosted VM.
+    discovery = args[:3] == ("xcrun", "simctl", "list")
+    return sp.check_output(args, text=True, timeout=600 if discovery else 60).strip()
 
 
 def digest(path):
@@ -72,14 +75,17 @@ def digest(path):
 def verify_event(env, event):
     require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_EVENT_NAME"] == "push"
             and env["GITHUB_REF"] == event["ref"] == "refs/heads/" + BRANCH
-            and env["GITHUB_RUN_ATTEMPT"] == "1" and event["created"] is True
+            and env["GITHUB_RUN_ATTEMPT"] == "1" and event["created"] is False
+            and event["before"] == FIRST
             and event["deleted"] is False and event["forced"] is False
             and env["GITHUB_SHA"] == event["after"], "Unexpected event or attempt")
 
 
 def revision(tmp, head):
     require(output("git", "rev-parse", "HEAD") == head
-            and output("git", "log", "-1", "--format=%P") == BASE
+            and output("git", "log", "-1", "--format=%P") == FIRST
+            and output("git", "log", "-1", "--format=%P", FIRST) == BASE
+            and set(output("git", "diff", "--no-renames", "--name-only", FIRST, head).splitlines()) == WRAPPER
             and output("git", "rev-parse", BASE + "^{tree}") == BASE_TREE, "Wrong source commit")
     require(not output("git", "status", "--porcelain", "--untracked-files=no"), "Dirty source")
     paths = set(output("git", "diff", "--no-renames", "--name-only", BASE, head).splitlines())
@@ -165,7 +171,12 @@ def select_host(report, evidence):
     report.update(developer=str(developer), xcode=version)
     save(evidence / "host.json", report)
     require(re.fullmatch(r"Xcode 26\.3(?:\.0)?\nBuild version 17C529", version), "Need Xcode 26.3 (17C529)")
-    runtimes = json.loads(output("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
+    started = time.monotonic()
+    try:
+        runtimes = json.loads(output("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
+    finally:
+        report["runtime_list_seconds"] = round(time.monotonic() - started, 3)
+        save(evidence / "host.json", report)
     runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
     report["installed_iOS"] = [[r["identifier"], r.get("buildversion"), r["isAvailable"]]
                                for r in runtimes if ".iOS-" in r["identifier"]]
@@ -395,7 +406,7 @@ def main():
         require(os.uname().sysname == "Darwin", "macOS only")
         actual = revision(tmp, head)
         evidence.mkdir()
-        save(evidence / "source.json", dict(parent=BASE, candidate=CANDIDATE, source=actual, head=head, run=run_id))
+        save(evidence / "source.json", dict(parent=FIRST, release=BASE, candidate=CANDIDATE, source=actual, head=head, run=run_id))
         print("Verified source", actual)
     elif action == "observe":
         actual = revision(tmp, head)

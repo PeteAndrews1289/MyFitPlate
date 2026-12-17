@@ -17,7 +17,8 @@ jobs:
     if: >-
       github.repository == 'PeteAndrews1289/MyFitPlate' &&
       github.ref == 'refs/heads/codex/pr11-first-a4d66e72' &&
-      github.event.created && !github.event.deleted && !github.event.forced &&
+      github.event.before == '289b85786e134bcf54c0c4a4f50826e31bbdeb93' &&
+      !github.event.created && !github.event.deleted && !github.event.forced &&
       github.sha == github.event.after && github.run_attempt == '1'
     runs-on: macos-15
     timeout-minutes: 130
@@ -28,9 +29,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
-      - name: Verify the sole release parent and candidate tree
+      - name: Verify the diagnostic parent and original candidate tree
         run: python3 -IB scripts/pr11_first_execution.py verify
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
