@@ -96,4 +96,19 @@ require_value "$APP_INFO" USDA_API_KEY '$(USDA_API_KEY)'
 require_value "$APP_PRIVACY" NSPrivacyTracking false
 require_value "$WATCH_PRIVACY" NSPrivacyTracking false
 
+# Signup can save a first name or the name shared through Sign in with Apple.
+python3 - "$APP_PRIVACY" <<'PYTHON'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as manifest:
+    declarations = plistlib.load(manifest)["NSPrivacyCollectedDataTypes"]
+names = [item for item in declarations if item["NSPrivacyCollectedDataType"] == "NSPrivacyCollectedDataTypeName"]
+if len(names) != 1 or names[0].get("NSPrivacyCollectedDataTypeLinked") is not True or (
+    names[0].get("NSPrivacyCollectedDataTypeTracking") is not False
+    or names[0].get("NSPrivacyCollectedDataTypePurposes") != ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+):
+    sys.exit("Account names must be declared as linked for app functionality, with tracking disabled.")
+PYTHON
+
 printf 'Privacy metadata source check passed.\n'
