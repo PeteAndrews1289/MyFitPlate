@@ -9,6 +9,10 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  FIREBASE_CLI_VERSION: "16.0.0"
+  FIREBASE_JAVA_VERSION: "25"
+
 jobs:
   unit-tests:
     name: Unit tests
@@ -72,16 +76,20 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: ${{ env.FIREBASE_JAVA_VERSION }}
 
       - name: Run unit tests
         run: |
           gem install xcpretty
-          set -o pipefail
-          npx -y firebase-tools emulators:exec \
-            --project myfitplate-test-project \
-            --only firestore,auth \
-            'xcodebuild test \
+          node --version
+          java --version
+          [[ "$(java --version | awk 'NR==1 {split($2, v, "."); print v[1]}')" == "$FIREBASE_JAVA_VERSION" ]] || exit 1
+          cli=$(npx --yes "firebase-tools@${FIREBASE_CLI_VERSION}" --version)
+          echo "Firebase CLI $cli"
+          [[ "$cli" == "$FIREBASE_CLI_VERSION" ]] || exit 1
+          # Only format Xcode output. Let Firebase report startup failures directly.
+          cat > "$RUNNER_TEMP/native-tests.sh" <<'NATIVE'
+          xcodebuild test \
             -project MyFitPlate.xcodeproj \
             -scheme MyFitPlate \
             -destination "platform=iOS Simulator,name=iPhone 16" \
@@ -90,7 +98,16 @@ jobs:
             -resultBundlePath TestResults.xcresult \
             MYFITPLATE_EMULATOR_TESTS=YES \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
-            OTHER_SWIFT_FLAGS="-D UI_TESTING"' | xcpretty
+            OTHER_SWIFT_FLAGS="-D UI_TESTING" | xcpretty || {
+              codes=("${PIPESTATUS[@]}")
+              echo "xcodebuild=${codes[0]} xcpretty=${codes[1]}" >&2
+              exit "$((codes[0] != 0 ? codes[0] : codes[1]))"
+            }
+          NATIVE
+          npx --yes "firebase-tools@${FIREBASE_CLI_VERSION}" emulators:exec \
+            --project myfitplate-test-project \
+            --only firestore,auth \
+            'bash -eo pipefail "$RUNNER_TEMP/native-tests.sh"'
 
       - name: Show native test failures
         if: failure() && hashFiles('TestResults.xcresult/Info.plist') != ''
@@ -290,7 +307,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: ${{ env.FIREBASE_JAVA_VERSION }}
 
       - name: Install rule-test dependencies
         working-directory: tests/firebase-rules
@@ -302,7 +319,13 @@ jobs:
 
       - name: Run Firestore rules and account compatibility tests
         run: |
-          npx -y firebase-tools emulators:exec \
+          node --version
+          java --version
+          [[ "$(java --version | awk 'NR==1 {split($2, v, "."); print v[1]}')" == "$FIREBASE_JAVA_VERSION" ]] || exit 1
+          cli=$(npx --yes "firebase-tools@${FIREBASE_CLI_VERSION}" --version)
+          echo "Firebase CLI $cli"
+          [[ "$cli" == "$FIREBASE_CLI_VERSION" ]] || exit 1
+          npx --yes "firebase-tools@${FIREBASE_CLI_VERSION}" emulators:exec \
             --project myfitplate-test-project \
             --only firestore,auth \
             "npm test --prefix tests/firebase-rules && node --test functions/integration/accountDeletionCompatibility.test.js"

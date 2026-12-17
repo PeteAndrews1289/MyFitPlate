@@ -107,7 +107,7 @@ final class StrengthExperienceUITests: XCTestCase {
 
     @MainActor
     func testReviewedTargetEditsSurviveLighterSuggestionAndCanBeReset() {
-        let app = launch()
+        let app = launch(arguments: ["-mfp-6ZLm-D1"])
         let complete = firstComplete(app)
         let review = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'progression_review_' ")).firstMatch
         open(review, in: app)

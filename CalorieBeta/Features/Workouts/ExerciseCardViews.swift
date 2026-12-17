@@ -575,6 +575,30 @@ struct ProgressionTargetsReview: View {
     let onClose: () -> Void
     @State private var plan: ProgressionPlan
     @State private var increment: Double
+#if DEBUG && targetEnvironment(simulator)
+    @State private var observedState = UUID()
+
+    private var observedLoad: Binding<Bool> {
+        let original = $lighterSession
+        guard PickerTrialTrace.shared.active else { return original }
+        return Binding(get: { original.wrappedValue }, set: { value, transaction in
+            PickerTrialTrace.shared.emit("write before=\(original.wrappedValue) requested=\(value)")
+            original.transaction(transaction).wrappedValue = value
+            PickerTrialTrace.shared.emit("write returned read=\(original.wrappedValue)")
+        })
+    }
+
+    private func traceReview(_ phase: String) {
+        let trace = PickerTrialTrace.shared
+        guard trace.active else { return }
+        let first = plan.targets.first(where: { $0.setNumber == 1 })?.id ?? ""
+        let second = plan.targets.first(where: { $0.setNumber == 2 })?.id ?? ""
+        trace.identity(observedState)
+        trace.emit("\(phase) lighter=\(lighterSession) edited135x9=\(weights[first] == "135" && reps[first] == "9") second43=\(weights[second] == "43") second35=\(weights[second] == "35") reset30x8=\(weights[first] == "30" && reps[first] == "8")")
+    }
+#else
+    private var observedLoad: Binding<Bool> { $lighterSession }
+#endif
     @State private var lighterSession = false
     @State private var showingLighterWeek = false
     @State private var weights: [String: String] = [:]
@@ -646,7 +670,7 @@ struct ProgressionTargetsReview: View {
                         }
                     }
                     .accessibilityIdentifier("progression_increment")
-                    Picker(forFutureSession ? "Future session load" : "Session load", selection: $lighterSession) {
+                    Picker(forFutureSession ? "Future session load" : "Session load", selection: observedLoad) {
                         Text("Suggested load").tag(false)
                         Text("Lighter load").tag(true)
                     }
@@ -750,12 +774,36 @@ struct ProgressionTargetsReview: View {
                 }
             }
             .onChange(of: increment) { _, _ in refreshTargets() }
-            .onChange(of: lighterSession) { _, _ in refreshTargets() }
+#if DEBUG && targetEnvironment(simulator)
+            .onAppear {
+                traceReview("appeared")
+                PickerTrialTrace.shared.observe(unfocused: focusedField == nil)
+            }
+            .onDisappear { traceReview("disappeared") }
+            .onChange(of: focusedField) { _, field in
+                traceReview("focus")
+                PickerTrialTrace.shared.observe(unfocused: field == nil)
+            }
+#endif
+            .onChange(of: lighterSession) { _, _ in
+                refreshTargets()
+#if DEBUG && targetEnvironment(simulator)
+                traceReview("afterChange")
+#endif
+            }
         }
     }
 
     private func refreshTargets() {
-        guard var updated = ProgressionRules.plan(for: exercise, history: history, routineID: routineID, increment: increment, lighterSession: lighterSession) else { return }
+#if DEBUG && targetEnvironment(simulator)
+        traceReview("refreshBegin")
+#endif
+        guard var updated = ProgressionRules.plan(for: exercise, history: history, routineID: routineID, increment: increment, lighterSession: lighterSession) else {
+#if DEBUG && targetEnvironment(simulator)
+            traceReview("noPlan")
+#endif
+            return
+        }
         updated.targets.removeAll { target in exercise.sets.contains { $0.id == target.id && $0.isCompleted } }
         plan = updated
         weights = Dictionary(uniqueKeysWithValues: updated.targets.map { target in
@@ -765,6 +813,9 @@ struct ProgressionTargetsReview: View {
         reps = Dictionary(uniqueKeysWithValues: updated.targets.map { target in
             (target.id, editedFields.contains(.reps(target.id)) ? reps[target.id] ?? "" : String(target.reps))
         })
+#if DEBUG && targetEnvironment(simulator)
+        traceReview("refreshEnd")
+#endif
     }
 }
 
@@ -1693,3 +1744,119 @@ struct FlexibilitySetRow: View {
     }
 
 }
+
+#if DEBUG && targetEnvironment(simulator)
+/// Local synthetic fixture only. No recognition, real accounts, field contents or global event hooks.
+@MainActor
+private final class PickerTrialTrace: NSObject, UIGestureRecognizerDelegate {
+    static let shared = PickerTrialTrace()
+    private let trial: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard ["-ui-testing", "-screenshot-mode", "workout-player", "-ui-testing-reset-workout-draft",
+               "-ui-testing-reset-equipment"].allSatisfy(args.contains) else { return nil }
+        return args.contains("-mfp-6ZLm-D1") ? "D1" : nil
+    }()
+    var active: Bool { trial != nil }
+    private var token: UUID?
+    func identity(_ candidate: UUID) {
+        if token != candidate {
+            emit(token == nil ? "initial state" : "state replaced")
+            token = candidate
+        }
+    }
+    private func scroll(_ control: UISegmentedControl) -> String {
+        var ancestor = control.superview
+        while let current = ancestor {
+            if let scroll = current as? UIScrollView {
+                return "offset=\(scroll.contentOffset.y) tracking=\(scroll.isTracking) drag=\(scroll.isDragging) decel=\(scroll.isDecelerating)"
+            }
+            ancestor = current.superview
+        }
+        return "noScroll"
+    }
+    private var rows: [String] = []
+    private weak var picker: UISegmentedControl?
+    private var observer: UITapGestureRecognizer?
+    private var blankFocus = false
+
+    func emit(_ event: String) {
+        guard let trial else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        rows.append("\(time) \(event)")
+        let count = rows.count
+        Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            guard self.rows.count == count else { return }
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent("pr11-3Qf6acb6-\(trial)-\(count).json")
+            if let bytes = try? JSONEncoder().encode(self.rows) {
+                try? bytes.write(to: path, options: .withoutOverwriting)
+            }
+        }
+    }
+
+    func observe(unfocused: Bool) {
+        guard trial != nil else { return }
+        blankFocus = unfocused
+        emit("focusClear=\(unfocused)")
+        Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                for window in scene.windows where window.isKeyWindow {
+                    if self.observer == nil {
+                        let probe = UITapGestureRecognizer()
+                        probe.delegate = self
+                        probe.cancelsTouchesInView = false
+                        probe.delaysTouchesBegan = false
+                        probe.delaysTouchesEnded = false
+                        window.addGestureRecognizer(probe)
+                        self.observer = probe
+                    }
+                    if let control = self.findPicker(window) { self.attach(control) }
+                }
+            }
+        }
+    }
+
+    private func findPicker(_ view: UIView) -> UISegmentedControl? {
+        if let control = view as? UISegmentedControl, control.numberOfSegments == 2,
+           control.titleForSegment(at: 1) == "Lighter load" || control.accessibilityIdentifier == "progression_session_load" {
+            return control
+        }
+        for child in view.subviews {
+            if let control = findPicker(child) { return control }
+        }
+        return nil
+    }
+
+    private func attach(_ control: UISegmentedControl) {
+        guard picker !== control else { return }
+        picker = control
+        control.addTarget(self, action: #selector(down(_:)), for: .touchDown)
+        control.addTarget(self, action: #selector(changed(_:)), for: .valueChanged)
+        control.addTarget(self, action: #selector(up(_:)), for: .touchUpInside)
+        control.addTarget(self, action: #selector(cancelled(_:)), for: .touchCancel)
+        emit("attached index=\(control.selectedSegmentIndex)")
+    }
+
+    @objc private func down(_ control: UISegmentedControl) { emit("touchDown \(scroll(control)) index=\(control.selectedSegmentIndex)") }
+    @objc private func changed(_ control: UISegmentedControl) { emit("valueChanged index=\(control.selectedSegmentIndex)") }
+    @objc private func up(_ control: UISegmentedControl) { emit("touchUpInside index=\(control.selectedSegmentIndex)") }
+    @objc private func cancelled(_ control: UISegmentedControl) { emit("cancel index=\(control.selectedSegmentIndex)") }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let window = touch.window, let control = picker?.window == window ? picker : findPicker(window) else { return false }
+        let point = touch.location(in: window)
+        let rect = control.convert(control.bounds, to: window)
+        guard rect.insetBy(dx: -8, dy: -12).contains(point) else { return false }
+        let routed = touch.view?.isDescendant(of: control) == true
+        attach(control)
+        emit("touch focusClear=\(blankFocus) \(scroll(control)) \(point) frame=\(rect) routed=\(routed) enabled=\(control.isEnabled) index=\(control.selectedSegmentIndex)")
+        Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+            let same = control.window === window && self.findPicker(window) === control
+            self.emit("settled \(self.scroll(control)) sameControl=\(same) focusClear=\(self.blankFocus) frame=\(control.convert(control.bounds, to: window)) index=\(control.selectedSegmentIndex)")
+        }
+        return false
+    }
+}
+#endif
